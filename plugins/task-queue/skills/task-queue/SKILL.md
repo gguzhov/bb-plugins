@@ -7,7 +7,7 @@ description: Keep the thread's work plan in the Working Thread card (plugin id `
 
 The lead agent's work plan in one card above the prompt box: task → epics
 ("Queue N: …", in Russian "Очередь N: …") → tickets. The card is up while
-the thread has an unfinished plan; a finished one stays 30 s. While it is
+the thread has a saved plan, including after completion. While it is
 up, the thread's background agents and commands show inside it; the plugin
 reads them from the thread's timeline itself.
 
@@ -87,7 +87,7 @@ bb task-queue plan clear [--id v5]                                      # delete
   only when the session next starts; the command works at once.
 - Limits: 12 epics, 100 tickets, titles 120 characters, 10 plans per thread
   (the least recently updated one goes first). The card shows the most
-  recently updated plan; if that one is finished, after 30 s no card shows.
+  recently updated plan, including when it is finished.
 
 ## Naming (agents)
 

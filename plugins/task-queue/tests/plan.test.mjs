@@ -122,17 +122,16 @@ test("resending the plan keeps finished steps by title; a finished plan sent aga
   assert.equal(plans[0].startedAt, 9000);
 });
 
-test("the card shows the latest open plan, and a finished one only for 30 s", () => {
+test("the latest saved plan remains visible after completion", () => {
   let { plans } = run([], create, 1000);
   ({ plans } = run(plans, { id: "second", title: "Second", steps: ["A"] }, 2000));
-  assert.equal(visiblePlan(plans, 2500).plan.id, "second");
-  assert.equal(visiblePlan(plans, 2500).hideInMs, null);
+  assert.equal(visiblePlan(plans).plan.id, "second");
+  assert.equal(visiblePlan(plans).hideInMs, null);
   ({ plans } = run(plans, { id: "second", next: true }, 3000));
   assert.equal(plans.at(-1).state, "done");
-  assert.equal(visiblePlan(plans, 3000).hideInMs, 30_000);
-  assert.equal(visiblePlan(plans, 32_999).plan.id, "second");
-  assert.equal(visiblePlan(plans, 33_000), null);
-  assert.equal(visiblePlan([], 0), null);
+  assert.equal(visiblePlan(plans).plan.id, "second");
+  assert.equal(visiblePlan(plans).hideInMs, null);
+  assert.equal(visiblePlan([]), null);
 });
 
 test("the card is up for background work or a shown plan, not past a finished plan's hide time", () => {

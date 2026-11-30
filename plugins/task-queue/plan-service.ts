@@ -91,7 +91,7 @@ export function createPlanService(options: {
       });
     },
     async visible(threadId) {
-      return visiblePlan(await list(threadId), now());
+      return visiblePlan(await list(threadId));
     },
   };
 }

@@ -103,7 +103,6 @@ export const LIMITS = {
 export const PLAN_CHANNEL = "plan";
 
 /** A finished plan stays in the card this long. */
-export const DONE_VISIBLE_MS = 30_000;
 
 // ── Parsing ──────────────────────────────────────────────────────────────────
 
@@ -677,21 +676,10 @@ export function progress(plan: Pick<Plan, "stages" | "state">): PlanProgress {
   return { done, total: steps.length, current: pick, stageIndex };
 }
 
-/**
- * The plan the card shows: the most recently updated one that is still open,
- * or finished less than DONE_VISIBLE_MS ago. `hideInMs` says when a finished
- * one goes, measured on the server's clock.
- */
-export function visiblePlan(
-  plans: readonly Plan[],
-  now: number,
-  doneVisibleMs = DONE_VISIBLE_MS,
-): { plan: Plan; hideInMs: number | null } | null {
+/** The latest saved plan remains visible after completion. */
+export function visiblePlan(plans: readonly Plan[]): { plan: Plan; hideInMs: null } | null {
   const latest = [...plans].sort((a, b) => b.updatedAt - a.updatedAt)[0];
-  if (latest === undefined) return null;
-  if (latest.state !== "done") return { plan: latest, hideInMs: null };
-  const left = (latest.finishedAt ?? latest.updatedAt) + doneVisibleMs - now;
-  return left > 0 ? { plan: latest, hideInMs: left } : null;
+  return latest === undefined ? null : { plan: latest, hideInMs: null };
 }
 
 /**

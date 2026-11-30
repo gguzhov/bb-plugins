@@ -85,7 +85,7 @@ export type ActivityDto = z.infer<typeof activitySchema>;
 const LEGACY_PLUGIN = "background-peek";
 
 export const rpcContract = defineRpcContract({
-  /** The plan the card shows, or null; `hideInMs` counts down a finished one. */
+  /** The latest saved plan, or null. Keep the legacy timer field for clients. */
   plan: {
     input: z.object({ threadId: z.string().min(1).max(100) }),
     output: z.object({ plan: planSchema.nullable(), hideInMs: z.number().nullable() }),
