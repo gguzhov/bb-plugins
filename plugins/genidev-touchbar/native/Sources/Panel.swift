@@ -654,29 +654,49 @@ struct TicketLine: View {
     }
 }
 
-/// On the notch band: only the gear on the right.
+/// Exact counts are shown in the expanded panel, next to its settings.
 struct HeaderBar: View {
     @ObservedObject var model: AppModel
     let layout: Layout
 
     var body: some View {
         let side = PanelMath.sideWidth(layout)
+        let summary = model.totals
+        let projects = Calm.label(summary)
         HStack(spacing: 0) {
-            Color.clear.frame(width: side + layout.notchW)
-            Button(action: { model.showMenu() }) {
-                Image(systemName: "gearshape")
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundColor(Palette.secondary)
-                    .frame(width: PanelMath.headerButton, height: PanelMath.headerButton)
-                    .background(Circle().fill(Color.white.opacity(0.08)))
-                    .contentShape(Circle())
+            Text(Calm.count(summary))
+                .font(.system(size: 12, weight: .semibold).monospacedDigit())
+                .foregroundColor(.white)
+                .lineLimit(1)
+                .accessibilityLabel(Text(L("Выполнено задач", "Tasks completed")))
+                .accessibilityValue(Text(Calm.count(summary)))
+                .padding(.leading, PanelMath.headerPad)
+                .frame(width: side, alignment: .leading)
+            Color.clear.frame(width: layout.notchW)
+            HStack(spacing: 8) {
+                Text(projects.text)
+                    .font(.system(size: 11, weight: .medium).monospacedDigit())
+                    .foregroundColor(projects.color)
+                    .lineLimit(1)
+                settingsButton
             }
-            .buttonStyle(.plain)
-            .help("Настройки")
             .padding(.trailing, PanelMath.headerPad)
             .frame(width: side, alignment: .trailing)
         }
         .frame(width: layout.expandedWidth, height: layout.notchH)
+    }
+
+    private var settingsButton: some View {
+        Button(action: { model.showMenu() }) {
+            Image(systemName: "gearshape")
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundColor(Palette.secondary)
+                .frame(width: PanelMath.headerButton, height: PanelMath.headerButton)
+                .background(Circle().fill(Color.white.opacity(0.08)))
+                .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .help("Настройки")
     }
 }
 

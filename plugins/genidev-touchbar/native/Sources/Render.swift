@@ -41,15 +41,11 @@ enum Renderer {
         let L = model.layout
         print(String(format: "вырез: x=%.0f..%.0f, ширина %.0f, высота %.0f, есть вырез: %@",
                      L.notchMinX, L.notchMaxX, L.notchW, L.notchH, L.hasNotch ? "да" : "нет"))
-        print(String(format: "левое крыло %.0f pt, правое крыло %.0f pt (счёт и время: %@), граница значков: %@",
+        print(String(format: "левое крыло %.0f pt, правое крыло %.0f pt (кольцо: %@), граница значков: %@",
                      L.leftW, L.rightW, L.rightMode.rawValue,
                      options.iconLimit.map { String(format: "x=%.0f", $0) } ?? "нет"))
         print(String(format: "края полоски от центра выреза: слева %.1f pt, справа %.1f pt; «не закрывать значки»: %@",
                      L.notchCenterX - L.collapsedMinX, L.collapsedMinX + L.collapsedWidth - L.notchCenterX, L.keepIcons ? "включено" : "выключено"))
-        var Lb = L
-        CalmMath.apply(to: &Lb, summary: model.totals, iconLimitX: model.iconLimitX, keepIcons: Prefs.keepIcons, metrics: CalmMath.before)
-        print(String(format: "ширина свёрнутой полоски: было %.0f pt (крыло %.0f), стало %.0f pt (крыло %.0f), уже на %.1f%%",
-                     Lb.collapsedWidth, Lb.leftW, L.collapsedWidth, L.leftW, (1 - L.collapsedWidth / Lb.collapsedWidth) * 100))
         print(Mascot.describe())
         print("иконки тредов: " + (IconStore.shared.dir.map { "из папки \($0)" } ?? (IconStore.shared.base.map { "по сети \($0.absoluteString)" } ?? "адреса нет, значки с буквами"))
               + (model.frozenT.map { String(format: "; момент анимации %.2f с", $0) } ?? ""))
@@ -64,7 +60,7 @@ enum Renderer {
               + "; выбран «\(model.filter.title)», в списке \(model.visibleCards.count), раскрыта: \(model.expandedId ?? "нет"), под курсором: \(model.hoveredId ?? "нет")")
         print("полоска: спокойный режим; итог: проектов в работе \(s0.projectsWorking), задачи \(s0.done)/\(s0.total)"
               + (snap?.summary == nil ? " (посчитано по карточкам)" : " (summary плагина)")
-              + "; настроение: \(model.mood.title); подпись: «\(Calm.label(s0).text)»")
+              + "; настроение: \(model.mood.title); подпись панели: «\(Calm.label(s0).text)»")
         let tNow = model.frozenT ?? 0.5
         print("заголовок панели (одна строка): «\(Calm.thought(cards: model.cards, summary: s0, at: tNow))»; мыслей по кругу: \(Calm.thoughts(cards: model.cards, summary: s0).count)")
         let tw = PanelMath.trackWidth(L)
@@ -493,7 +489,7 @@ enum SelfTest {
         m.setFilter(.idle)
         check("пустой фильтр не выбирается", m.filter.rawValue, "all")
         var Ld = Layout(notchMinX: 771, notchW: 185, notchH: 32, screenTop: 1117, hasNotch: true, screenH: 1117)
-        CalmMath.apply(to: &Ld, summary: Demo.snapshot(now: gen).totals, iconLimitX: nil)
+        CalmMath.apply(to: &Ld, iconLimitX: nil)
         Ld.headerMinW = PanelMath.preferredWidth
         let fbw = PanelMath.filterButtonWidth(Ld)
         print(String(format: "     панель %.0f pt, кнопка фильтра %.0f pt", Ld.expandedWidth, fbw))
@@ -538,7 +534,7 @@ enum SelfTest {
             snap.cards.insert(Demo.longCard(tickets: 60, hidden: 5, now: gen), at: 1)
             mm.apply(snap)
             mm.expandedId = "demo-long-60"
-            CalmMath.apply(to: &Lh, summary: mm.totals, iconLimitX: nil)
+            CalmMath.apply(to: &Lh, iconLimitX: nil)
             Lh.headerMinW = PanelMath.preferredWidth
             let content = PanelMath.contentHeight(all: mm.cards, visible: mm.visibleCards, expandedId: mm.expandedId, layout: Lh)
             let h = mm.panelHeight(Lh)
@@ -554,7 +550,7 @@ enum SelfTest {
         let ms = AppModel()
         ms.staticRender = true
         ms.apply(Demo.snapshot(now: gen))
-        CalmMath.apply(to: &Ls, summary: ms.totals, iconLimitX: nil)
+        CalmMath.apply(to: &Ls, iconLimitX: nil)
         let h0 = ms.panelHeight(Ls)
         ms.expandedId = "demo-working-1"
         let h1 = ms.panelHeight(Ls)
@@ -640,34 +636,29 @@ enum SelfTest {
 
         print("Размещение спокойной полоски:")
         var Lc = Layout(notchMinX: 771, notchW: 185, notchH: 32, screenTop: 1117, hasNotch: true)
-        let sDemo = Demo.snapshot(now: gen).totals
-        CalmMath.apply(to: &Lc, summary: sDemo, iconLimitX: nil)
-        check("значков нет: робот слева, кольцо и счёт справа", "\(Lc.rightMode.rawValue) \(Lc.rightW > 0)", "right true")
+        CalmMath.apply(to: &Lc, iconLimitX: nil)
+        check("значков нет: талисман слева, кольцо справа", "\(Lc.rightMode.rawValue) \(Lc.rightW > 0)", "right true")
         var Lsym = Lc
-        CalmMath.apply(to: &Lsym, summary: sDemo, iconLimitX: 995)
+        CalmMath.apply(to: &Lsym, iconLimitX: 995)
         check("переключатель выключен, значок сразу за вырезом: крылья одной ширины",
               Lsym.leftW == Lsym.rightW && Lsym.rightMode == .right && Lsym.rightW > 0 ? "да" : "нет", "да")
         check("полоска симметрична вокруг центра выреза",
               abs((Lsym.notchCenterX - Lsym.collapsedMinX) - (Lsym.collapsedMinX + Lsym.collapsedWidth - Lsym.notchCenterX)) < 0.01 ? "да" : "нет", "да")
         check("крыло не уже содержимого слева и справа",
-              Lsym.leftW >= Lsym.leftNameOnlyW && Lsym.rightW >= CalmMath.rightContent(sDemo) ? "да" : "нет", "да")
+              Lsym.leftW >= Lsym.leftNameOnlyW && Lsym.rightW >= CalmMath.rightContent ? "да" : "нет", "да")
         check("сообщение при выключенном переключателе по центру выреза",
               abs((BannerMath.minX(Lsym) + BannerMath.maxX(Lsym)) / 2 - Lsym.notchCenterX) < 0.01 && BannerMath.width(Lsym) >= 360 ? "да" : "нет", "да")
         var Lk = Lc
-        CalmMath.apply(to: &Lk, summary: sDemo, iconLimitX: nil, keepIcons: true)
+        CalmMath.apply(to: &Lk, iconLimitX: nil, keepIcons: true)
         let needRight = Lk.notchMaxX + Lk.rightW
         var Lc2 = Lc
-        CalmMath.apply(to: &Lc2, summary: sDemo, iconLimitX: needRight + WingMath.iconGap, keepIcons: true)
+        CalmMath.apply(to: &Lc2, iconLimitX: needRight + WingMath.iconGap, keepIcons: true)
         check("места ровно хватает -> справа", Lc2.rightMode.rawValue, "right")
-        CalmMath.apply(to: &Lc2, summary: sDemo, iconLimitX: needRight + WingMath.iconGap - 1, keepIcons: true)
+        CalmMath.apply(to: &Lc2, iconLimitX: needRight + WingMath.iconGap - 1, keepIcons: true)
         check("на 1 pt меньше -> всё слева, правого крыла нет", "\(Lc2.rightMode.rawValue) \(Int(Lc2.rightW))", "left 0")
-        check("всё слева: левое крыло = робот + подпись + кольцо + счёт",
-              Lc2.leftW == CalmMath.leftWidth(labelW: Lc2.nameW, stats: Lc2.statsW) && Lc2.leftW > Lk.leftW ? "да" : "нет", "да")
-        var Lc3 = Lc
-        CalmMath.apply(to: &Lc3, summary: S(2, w: 2, done: 9, total: 75), iconLimitX: nil)
-        let wa = Lc3.rightW
-        CalmMath.apply(to: &Lc3, summary: S(2, w: 2, done: 46, total: 75), iconLimitX: nil)
-        check("9/75 -> 46/75: ширина справа та же (резерв цифр)", wa == Lc3.rightW ? "да" : "нет", "да")
+        check("всё слева: талисман и кольцо с зазором",
+              "\(Int(Lc2.leftW))", "\(Int(CalmMath.leftContent + CalmMath.ringGap + WingMath.ringSize))")
+        check("без значков ширина каждого крыла 28 pt", "\(Int(Lsym.leftW)) \(Int(Lsym.rightW))", "28 28")
         check("спокойный режим помечен в раскладке", Lc.calm ? "да" : "нет", "да")
         check("панель шире спокойной полоски",
               Lc.expandedMinX <= Lc.collapsedMinX && Lc.expandedMinX + Lc.expandedWidth >= Lc.collapsedMinX + Lc.collapsedWidth ? "да" : "нет", "да")
@@ -708,7 +699,7 @@ enum SelfTest {
         print("Ширина сообщения:")
         for (label, lim) in [("значков нет", CGFloat?.none), ("значок справа близко", CGFloat(990))] {
             var Lb = Layout(notchMinX: 771, notchW: 185, notchH: 32, screenTop: 1117, hasNotch: true)
-            CalmMath.apply(to: &Lb, summary: sDemo, iconLimitX: lim, keepIcons: true)
+            CalmMath.apply(to: &Lb, iconLimitX: lim, keepIcons: true)
             let ok = BannerMath.width(Lb) >= 360 && BannerMath.maxX(Lb) <= Lb.collapsedMinX + Lb.collapsedWidth + 0.01
                 && (lim.map { BannerMath.maxX(Lb) <= $0 } ?? true)
             print(String(format: "     %@: полоска x=%.0f..%.0f, сообщение x=%.0f..%.0f (ширина %.0f)", label,
@@ -755,23 +746,6 @@ enum SelfTest {
         check("кадры «думает» по кругу", [0.5, 2.0, 3.0, 4.5, 5.7].map { Mascot.frame(.thinking, t: $0).rawValue }.joined(separator: " "), "idle left idle right idle")
         check("кадры настроений", [Mood.asking, .upset, .happy, .sleeping].map { Mascot.frame($0, t: 0.5).rawValue }.joined(separator: " "), "asking upset happy sleeping")
         check("без картинок талисмана — робот (нет idle.png в ресурсах selftest)", Mascot.available ? "талисман" : "робот", Mascot.available ? "талисман" : "робот")
-
-        print("Ширина свёрнутой полоски (демо):")
-        var Lold = Layout(notchMinX: 771, notchW: 185, notchH: 32, screenTop: 1117, hasNotch: true)
-        var Lnew = Lold
-        CalmMath.apply(to: &Lold, summary: sDemo, iconLimitX: nil, metrics: CalmMath.before)
-        CalmMath.apply(to: &Lnew, summary: sDemo, iconLimitX: nil)
-        let shrink = (1 - Lnew.collapsedWidth / Lold.collapsedWidth) * 100
-        let wingShrink = (1 - Lnew.leftW / Lold.leftW) * 100
-        print(String(format: "     было %.0f pt (крылья по %.0f), стало %.0f pt (крылья по %.0f): полоска уже на %.1f%%, крылья на %.1f%%",
-                     Lold.collapsedWidth, Lold.leftW, Lnew.collapsedWidth, Lnew.leftW, shrink, wingShrink))
-        check("полоска уже на 12–20%", shrink >= 12 && shrink <= 20 ? "да" : "нет (\(shrink))", "да")
-        check("симметрична", Lnew.leftW == Lnew.rightW ? "да" : "нет", "да")
-        let kNew = CalmMath.current
-        check("содержимое влезает: робот + подпись + поля = левое крыло",
-              Lnew.leftW >= ceil(kNew.outerPad + CalmMath.robotSize + kNew.robotGap + CalmMath.labelWidth("2 проекта") + kNew.innerPad) ? "да" : "нет", "да")
-        check("шрифт подписи и счёта не меньше 11 pt", kNew.labelSize >= 11 && kNew.countSize >= 11 ? "да" : "нет", "да")
-        check("робот того же размера (19 pt)", "\(Int(CalmMath.robotSize))", "19")
 
         print("Иконки: адреса и имена:")
         IconStore.shared.cacheEnabled = false
@@ -877,7 +851,7 @@ enum SelfTest {
         check("демо без кириллицы", cyr.isEmpty ? "да" : cyr.joined(separator: "; "), "да")
         check("время", Fmt.duration(ms: 3_900_000) + ", " + Fmt.duration(ms: 5_000), "1 h 5 min, 5 s")
         check("фильтры", CardFilter.allCases.map { $0.title }.joined(separator: " "), "All Working Paused")
-        check("подпись полоски", Calm.label(enDemo.summary!).text + ", " + Calm.projects(1), "2 projects, 1 project")
+        check("подпись панели", Calm.label(enDemo.summary!).text + ", " + Calm.projects(1), "2 projects, 1 project")
         check("ещё тикеты", Fmt.moreTickets(1) + ", " + Fmt.moreTickets(10), "1 more ticket, 10 more tickets")
         check("ожидание", RowText.now(enDemo.cards[1]).text.hasPrefix("Waiting for you: ") ? "да" : RowText.now(enDemo.cards[1]).text, "да")
         Lang.en = false

@@ -52,7 +52,7 @@ struct Layout: Equatable {
     /// Left wing without count and time: the panel width depends only on this, as before.
     var leftNameOnlyW: CGFloat = WingMath.maxLeft
     var statsW: CGFloat = 0
-    /// Calm mode (no thread pinned in the strip): robot, projects, total ring and count.
+    /// Collapsed strip layout with the mascot and overall progress ring.
     var calm: Bool = false
     /// "Do not cover menu bar icons" is on: the strip never goes over them.
     var keepIcons: Bool = false

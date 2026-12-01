@@ -335,13 +335,13 @@ struct MascotFace: View {
 
 // MARK: - Calm strip
 
-/// Texts of the calm strip and the robot row, from the totals.
+/// Texts of the expanded panel and the robot row, from the totals.
 enum Calm {
     static func projects(_ n: Int) -> String {
         Lang.en ? "\(n) \(enPlural(n, "project", "projects"))" : "\(n) \(Fmt.plural(n, "проект", "проекта", "проектов"))"
     }
 
-    /// Left label: "2 проекта"; at zero: "ждёт ответа" (yellow), "ошибка" (red) or "пауза" (grey).
+    /// Project label: "2 проекта"; at zero: "ждёт ответа" (yellow), "ошибка" (red) or "пауза" (grey).
     static func label(_ s: SnapshotSummary) -> (text: String, color: Color) {
         if s.projectsWorking > 0 { return (projects(s.projectsWorking), .white) }
         if s.threadsWaiting > 0 { return (L("ждёт ответа", "waiting"), Palette.color(.waiting)) }
@@ -393,130 +393,60 @@ enum Calm {
 /// with the number anyway: «проект», «проекта», «проектов»).
 enum CalmMath {
     static let robotSize: CGFloat = 19
+    static let outerPad: CGFloat = 6
+    static let innerPad: CGFloat = 3
+    static let ringGap: CGFloat = 5
+    static let leftContent = outerPad + robotSize + innerPad
+    static let rightContent = innerPad + WingMath.ringSize + outerPad
 
-    /// Paddings and fonts of the calm strip. `before` is the strip before 2026-11-24
-    /// (kept for the self-test, which prints both widths).
-    struct Metrics {
-        var outerPad: CGFloat
-        var robotGap: CGFloat
-        var innerPad: CGFloat
-        var ringGap: CGFloat
-        var nameCountGap: CGFloat
-        var labelSize: CGFloat
-        var countSize: CGFloat
-        var reserveLabelDigits: Bool
-
-        var labelFont: NSFont { NSFont.systemFont(ofSize: labelSize, weight: .medium) }
-        var countFont: NSFont { NSFont.monospacedDigitSystemFont(ofSize: countSize, weight: .semibold) }
-    }
-
-    static let before = Metrics(outerPad: 12, robotGap: 6, innerPad: 8, ringGap: 6, nameCountGap: 12,
-                                labelSize: 12, countSize: 12, reserveLabelDigits: true)
-    static let current = Metrics(outerPad: 6, robotGap: 3, innerPad: 3, ringGap: 5, nameCountGap: 8,
-                                 labelSize: 11, countSize: 12, reserveLabelDigits: false)
-    static var m: Metrics { current }
-    static var ringGap: CGFloat { m.ringGap }
-    static var robotGap: CGFloat { m.robotGap }
-
-    static func labelWidth(_ text: String, _ k: Metrics = current) -> CGFloat {
-        WingMath.textWidth(k.reserveLabelDigits ? WingMath.reserveTemplate(text) : text, k.labelFont)
-    }
-    static func countWidth(_ s: SnapshotSummary, _ k: Metrics = current) -> CGFloat {
-        WingMath.textWidth(WingMath.reserveTemplate(Calm.count(s)), k.countFont)
-    }
-    /// Ring + gap + count.
-    static func statsWidth(_ s: SnapshotSummary, _ k: Metrics = current) -> CGFloat { WingMath.ringSize + k.ringGap + countWidth(s, k) }
-
-    static func leftWidth(labelW: CGFloat, stats: CGFloat?, _ k: Metrics = current) -> CGFloat {
-        var w = k.outerPad + robotSize + k.robotGap + labelW + k.innerPad
-        if let st = stats { w += k.nameCountGap + st }
-        return ceil(w)
-    }
-
-    /// Ring and count with paddings: the right wing's content.
-    static func rightContent(_ s: SnapshotSummary, _ k: Metrics = current) -> CGFloat {
-        ceil(k.innerPad + statsWidth(s, k) + k.outerPad)
-    }
-
-    /// keepIcons off (default): both wings have the same width, the wider of the two contents,
-    /// the right wing is always drawn. keepIcons on: the right wing only when it fits before
-    /// the first menu bar icon, otherwise everything goes to the left wing.
-    static func apply(to L: inout Layout, summary s: SnapshotSummary, iconLimitX: CGFloat?, keepIcons: Bool = false,
-                      metrics k: Metrics = current) {
-        let labelW = labelWidth(Calm.label(s).text, k)
-        let stats = statsWidth(s, k)
-        let full = rightContent(s, k)
-        L.keepIcons = keepIcons
-        L.calm = true
-        if !keepIcons {
-            let leftOnly = leftWidth(labelW: labelW, stats: nil, k)
-            let w = max(leftOnly, full)
-            L.rightMode = .right
-            L.rightW = w
-            L.nameW = labelW
-            L.statsW = stats
-            L.leftNameOnlyW = leftOnly
-            L.leftW = w
-            return
+    static func apply(to layout: inout Layout, iconLimitX: CGFloat?, keepIcons: Bool = false) {
+        let roomOnRight = iconLimitX.map { $0 - WingMath.iconGap - layout.notchMaxX }
+        let ringFitsRight = !keepIcons || (roomOnRight.map { $0 >= rightContent } ?? true)
+        layout.calm = true
+        layout.keepIcons = keepIcons
+        layout.rightMode = ringFitsRight ? .right : .left
+        layout.leftNameOnlyW = leftContent
+        if keepIcons {
+            layout.leftW = ringFitsRight ? leftContent : leftContent + ringGap + WingMath.ringSize
+            layout.rightW = ringFitsRight ? rightContent : 0
+        } else {
+            let wing = max(leftContent, rightContent)
+            layout.leftW = wing
+            layout.rightW = wing
         }
-        let avail = iconLimitX.map { $0 - WingMath.iconGap - L.notchMaxX }
-        let right = avail.map { full <= $0 } ?? true
-        L.rightMode = right ? .right : .left
-        L.rightW = right ? full : 0
-        L.nameW = labelW
-        L.statsW = stats
-        L.leftNameOnlyW = leftWidth(labelW: labelW, stats: nil, k)
-        L.leftW = leftWidth(labelW: labelW, stats: right ? nil : stats, k)
     }
 }
 
-/// Collapsed strip in calm mode: robot and projects on the left, ring and count on the right
-/// (or everything on the left when the menu bar icons leave no room).
+/// The collapsed strip shows the mascot and one ring for progress across all plans.
 struct CalmContent: View {
     @ObservedObject var model: AppModel
     let layout: Layout
     var animate: Bool
 
     var body: some View {
-        let s = model.totals
+        let summary = model.totals
         let mood = model.mood
-        let label = Calm.label(s)
-        let k = CalmMath.current
-        let stats = HStack(spacing: k.ringGap) {
-            RingView(fraction: Fmt.fraction(done: s.done, total: s.total), state: .idle,
-                     size: WingMath.ringSize, line: 2.5, animate: false, color: mood.accent)
-            Text(Calm.count(s))
-                .font(.system(size: k.countSize, weight: .semibold).monospacedDigit())
-                .foregroundColor(.white)
-                .lineLimit(1)
-                .fixedSize()
-        }
+        let ring = RingView(fraction: Fmt.fraction(done: summary.done, total: summary.total), state: .idle,
+                            size: WingMath.ringSize, line: 2.5, animate: false, color: mood.accent)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(Text(L("Выполнено задач", "Tasks completed")))
+            .accessibilityValue(Text(Calm.count(summary)))
+
         HStack(spacing: 0) {
-            HStack(spacing: 0) {
+            HStack(spacing: CalmMath.ringGap) {
                 RobotView(mood: mood, size: CalmMath.robotSize, animate: animate, clock: model.clock, antennaPulse: false,
                           fixedT: model.staticRender ? model.frozenT : nil)
-                Text(label.text)
-                    .font(.system(size: k.labelSize, weight: .medium))
-                    .foregroundColor(label.color)
-                    .lineLimit(1)
-                    .fixedSize()
-                    .frame(width: layout.nameW, alignment: .leading)
-                    .padding(.leading, k.robotGap)
-                if layout.rightMode == .left {
-                    stats
-                        .frame(width: layout.statsW, alignment: .leading)
-                        .padding(.leading, k.nameCountGap)
-                }
+                if layout.rightMode == .left { ring }
             }
-            .padding(.leading, k.outerPad)
-            .padding(.trailing, k.innerPad)
+            .padding(.leading, CalmMath.outerPad)
+            .padding(.trailing, CalmMath.innerPad)
             .frame(width: layout.leftW, alignment: .trailing)
 
             Color.clear.frame(width: layout.notchW)
 
             if layout.rightMode == .right {
-                stats
-                    .padding(.leading, k.innerPad)
+                ring
+                    .padding(.leading, CalmMath.innerPad)
                     .frame(width: layout.rightW, alignment: .leading)
             }
         }

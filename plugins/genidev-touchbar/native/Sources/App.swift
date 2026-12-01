@@ -103,7 +103,7 @@ final class AppModel: ObservableObject {
     /// Geometry from NSScreen plus the calm strip's wing widths.
     func computeLayout() -> Layout {
         var L = Layout.current()
-        if !cards.isEmpty { CalmMath.apply(to: &L, summary: totals, iconLimitX: iconLimitX, keepIcons: Prefs.keepIcons) }
+        if !cards.isEmpty { CalmMath.apply(to: &L, iconLimitX: iconLimitX, keepIcons: Prefs.keepIcons) }
         L.headerMinW = PanelMath.preferredWidth
         return L
     }
