@@ -19,7 +19,6 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Icon } from "@/components/ui/icon";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -972,51 +971,6 @@ function ImportPanel({
   );
 }
 
-function AgentDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
-  const [copied, setCopied] = useState(false);
-  const area = useRef<HTMLTextAreaElement>(null);
-  const copy = async () => {
-    try {
-      await navigator.clipboard.writeText(AGENT_PROMPT);
-    } catch {
-      area.current?.select();
-      document.execCommand("copy");
-    }
-    setCopied(true);
-    window.setTimeout(() => setCopied(false), 2000);
-  };
-  return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-2xl">
-        <DialogHeader>
-          <DialogTitle>Настроить через агента</DialogTitle>
-          <DialogDescription>
-            Вставьте этот текст агенту, у которого есть терминал на этой машине. Он найдёт серверы, спросит вас перед
-            изменениями и добавит их сюда.
-          </DialogDescription>
-        </DialogHeader>
-        <Textarea
-          ref={area}
-          readOnly
-          value={AGENT_PROMPT}
-          rows={14}
-          aria-label="Текст для агента"
-          className="max-h-[50vh] font-mono text-xs"
-        />
-        <div className="flex flex-wrap gap-2">
-          <Button type="button" className={TOUCH} onClick={() => void copy()}>
-            <Icon name={copied ? "Check" : "Copy"} />
-            {copied ? "Скопировано" : "Копировать"}
-          </Button>
-          <Button type="button" variant="outline" className={TOUCH} onClick={() => onOpenChange(false)}>
-            Закрыть
-          </Button>
-        </div>
-      </DialogContent>
-    </Dialog>
-  );
-}
-
 // The global fleet route has no project; remember the last selected project in this tab.
 let lastProjectId: string | null = null;
 function useFleetProject() {
@@ -1053,7 +1007,6 @@ function FleetList() {
   const [importing, setImporting] = useState(false);
   const [candidates, setCandidates] = useState<Candidate[] | null>(null);
   const [picked, setPicked] = useState<string[]>([]);
-  const [agentOpen, setAgentOpen] = useState(false);
   const [authMode, setAuthMode] = useState<AuthMode>("key");
   const [addSshConfig, setAddSshConfig] = useState(false);
   const [scan, setScan] = useState<HostKeyScan | null>(null);
@@ -1204,7 +1157,6 @@ function FleetList() {
             <Icon name="AiBrain01" />
             {startingAgent ? "Создаём тред…" : "Настроить через агента"}
           </Button>
-          <Button type="button" size="sm" variant="ghost" className={TOUCH} onClick={() => setAgentOpen(true)}>Текст для агента</Button>
           <Button
             type="button"
             size="sm"
@@ -1292,7 +1244,6 @@ function FleetList() {
           )}
         </>
       )}
-      <AgentDialog open={agentOpen} onOpenChange={setAgentOpen} />
     </Shell>
   );
 }

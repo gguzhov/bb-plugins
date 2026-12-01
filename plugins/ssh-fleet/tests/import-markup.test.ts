@@ -8,9 +8,11 @@ import { renderToStaticMarkup } from "react-dom/server";
 
 test("imported candidates are muted, labelled and have no checkbox; new candidates remain selectable", () => {
   const source = readFileSync(new URL("../app.tsx", import.meta.url), "utf8");
-  const panel = source.slice(source.indexOf("function ImportPanel("), source.indexOf("function AgentDialog("));
+  const app = ts.createSourceFile("app.tsx", source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+  const panel = app.statements.find((statement) => ts.isFunctionDeclaration(statement) && statement.name?.text === "ImportPanel");
+  assert.ok(panel, "ImportPanel must be defined");
   // Render the real panel JSX, replacing only the visual primitives.
-  const code = ts.transpileModule(`${panel}\nmodule.exports = ImportPanel;`, {
+  const code = ts.transpileModule(`${panel.getText(app)}\nmodule.exports = ImportPanel;`, {
     compilerOptions: { jsx: ts.JsxEmit.React, module: ts.ModuleKind.CommonJS },
   }).outputText;
   const module = { exports: null as unknown };

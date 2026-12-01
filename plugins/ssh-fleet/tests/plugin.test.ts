@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { chmodSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, relative } from "node:path";
 import { test } from "node:test";
 import { createFakePluginHost } from "@get-bb/plugin-sdk/testing";
 import { createPlugin } from "../server.ts";
@@ -10,12 +10,13 @@ import { MIGRATIONS, REWRITTEN_MIGRATIONS } from "../lib/store.ts";
 test("import preview does not persist until confirm", async () => {
   const key = makeKey();
   const other = makeKey();
-  const config = `Host web\n  IdentityFile ${key}\nHost db\n  IdentityFile ${other}\n`;
+  const home = tmpdir();
+  const config = `Host web\n  IdentityFile ~/${relative(home, key)}\nHost db\n  IdentityFile ~/${relative(home, other)}\n`;
   const { bb, harness } = createFakePluginHost({ pluginId: "ssh-fleet" });
   await createPlugin({
     findSsh: () => "/usr/bin/ssh",
     readConfig: () => config,
-    home: () => "/tmp/does-not-matter",
+    home: () => home,
     runSshG: async (alias) => `user ubuntu\nhostname ${alias}.example\nport 22\n`,
     probe: async () => ({ code: "up", metrics: null }),
   })(bb);
