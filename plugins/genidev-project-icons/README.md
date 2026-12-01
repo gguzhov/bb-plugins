@@ -7,6 +7,7 @@ A plugin for [bb](https://getbb.app) that puts an icon beside each project name 
 - Project menu (three dots) -> "Icon" -> a grid with "No icon", built-in icons, your own pictures and a "+" tile.
 - Hovering an icon in the picker plays its states.
 - State badges: red "!" (error), yellow "?" (waiting for you), green dot (done, not opened yet).
+- The Project row in a thread's right-hand Info panel shows the assigned picture.
 - New projects get a free icon automatically (can be turned off).
 - Personal icon pack: extra icons kept in a folder outside the plugin.
 

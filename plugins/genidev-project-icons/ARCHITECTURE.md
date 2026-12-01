@@ -24,6 +24,7 @@ flowchart LR
     MenuWatch["menu-watch.ts<br/>контент-скрипт project-menus"]
     Picker["icon-menu.tsx + picker.tsx<br/>пункт Icon и окно выбора"]
     Deco["decoration.ts<br/>контент-скрипт sidebar-icons"]
+    Info["thread-project-icon.tsx<br/>слот строки Info"]
   end
   Bundled --> RPC
   Pack --> Bundled
@@ -41,8 +42,10 @@ flowchart LR
   MenuWatch --> Store
   Store --> Picker
   Store --> Deco
+  Store --> Info
   Picker -- "<img src>" --> HTTP
   Deco -- "<img src> кадров" --> HTTP
+  Info -- "<img src>" --> HTTP
   HTTP --> Bundled
   HTTP --> Pack
   HTTP --> DB
@@ -72,6 +75,10 @@ flowchart LR
   перед названием каждого проекта с иконкой. Внутри — стопка `<img>` кадров и
   атрибут `data-pi-anim`; движение задаёт только CSS. Наблюдатель DOM
   (`scoped-observer.ts`) не смотрит в ленту чата.
+- **Правая панель треда.** Слот `experimental_threadInfoRow` передаёт `projectId`
+  открытой панели `Info`. `thread-project-icon.tsx` берёт основной кадр из того же
+  `sidebarIcons` и показывает его на месте штатной папки в строке `Project`.
+  Каждый слот наблюдает только за блоком строк своей панели.
 
 ## Откуда берётся состояние проекта
 

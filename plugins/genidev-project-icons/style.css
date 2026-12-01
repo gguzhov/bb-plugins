@@ -233,6 +233,20 @@
   user-select: none;
 }
 
+/* In Info, use the host's icon size and keep its Folder available for unassigned projects. */
+.pi-thread-project-icon {
+  flex: 0 0 auto;
+  width: var(--bb-detail-row-icon-size, 16px);
+  height: var(--bb-detail-row-icon-size, 16px);
+  object-fit: contain;
+  pointer-events: none;
+  user-select: none;
+}
+
+.pi-thread-project-icon:not([hidden]) + [data-icon-root][data-icon="Folder"] {
+  display: none;
+}
+
 /* The last action wins: the colour underline from «Цвета проектов» is hidden only while
    the icon was assigned at or after the colour was chosen (class set in decoration.ts).
    The rule depends on our icon element, so the underline returns as soon as it is removed. */
