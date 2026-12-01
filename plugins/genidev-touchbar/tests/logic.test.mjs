@@ -79,11 +79,14 @@ test("итог: проекты в работе и задачи факт/план
   assert.equal(snap.cards.length, 2);
   assert.deepEqual(snap.summary, {
     projectsWorking: 2, projects: 4, threads: 6, threadsWorking: 3, threadsWaiting: 1, threadsError: 1,
-    done: 12, total: 29, tasksInWorking: 19, doneInWorking: 6,
+    done: 12, total: 29, tasksRemaining: 17, tasksInWorking: 19, doneInWorking: 6,
   });
+  const closed = buildSnapshot([mk("g", "P1", "done", 1, 4)], 2, 5).summary;
+  assert.equal(closed.tasksRemaining, 0);
+  assert.equal(closed.total, 4);
   assert.deepEqual(buildSnapshot([], 5, 1).summary, {
     projectsWorking: 0, projects: 0, threads: 0, threadsWorking: 0, threadsWaiting: 0, threadsError: 0,
-    done: 0, total: 0, tasksInWorking: 0, doneInWorking: 0,
+    done: 0, total: 0, tasksRemaining: 0, tasksInWorking: 0, doneInWorking: 0,
   });
 });
 

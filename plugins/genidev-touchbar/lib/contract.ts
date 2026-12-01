@@ -158,6 +158,8 @@ export interface SnapshotSummary {
   done: number;
   /** All tickets over all those threads ("plan"). */
   total: number;
+  /** Tickets still open in plans that have not been closed. */
+  tasksRemaining: number;
 
   // ── Added later. The native app decodes them as optional. ──
 

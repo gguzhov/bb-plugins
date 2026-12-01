@@ -2,8 +2,8 @@
 
 Notch Bar puts a thin black strip around the camera notch of a MacBook and shows what your bb agents are doing, on top of any app:
 
-- **Collapsed strip:** a small robot and a ring that fills as tasks are completed across all plans. The robot thinks, asks, cheers, gets upset or sleeps with the state of the work.
-- **Panel on hover:** the exact task count and number of projects in work, plus one row per thread that has a plan: project icon, the task in work and its time, and a track of coloured blocks, one per task. Filters All / Working / Paused. Click a row to see the tasks by queue with time and executor; the arrow or "Open thread" opens the thread in bb.
+- **Collapsed strip:** a small robot and a ring that fills as tasks are completed across all plans. The mascot moves while open plans have unfinished tasks and stays still when none remain.
+- **Panel on hover:** the number of remaining tasks and projects in work, plus one row per thread that has a plan: project icon, the task in work and its time, and a track of coloured blocks, one per task. Filters All / Working / Paused. Click a row to see the tasks by queue with time and executor; the arrow or "Open thread" opens the thread in bb.
 - **Messages at the notch:** when a thread finishes, fails or waits for your answer, the strip grows into a short message for a few seconds.
 - The strip hides when no thread has a plan.
 

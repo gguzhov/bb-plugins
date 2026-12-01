@@ -57,6 +57,7 @@ final class AppModel: ObservableObject {
         forcedMood ?? Mood.from(totals, happyEvent: happyUntil.map { d < $0 } ?? false)
     }
     var mood: Mood { mood() }
+    var mascotMood: Mood { forcedMood ?? (totals.remaining > 0 ? .thinking : .sleeping) }
 
     func apply(_ s: Snapshot?) {
         let local = Fmt.nowMs()
@@ -228,7 +229,7 @@ final class PanelController {
         let mode: AnimMode
         if !seen || model.staticRender || model.cards.isEmpty { mode = .off }
         else if model.expanded { mode = .panel }
-        else if model.mood == .thinking { mode = .robot }
+        else if model.mascotMood == .thinking { mode = .robot }
         else { mode = .off }
         guard mode != animMode else { return }
         animMode = mode
@@ -256,7 +257,7 @@ final class PanelController {
         let next = MascotFace.nextChange(after: now)
         let t = Timer(fire: Date(timeIntervalSinceReferenceDate: next + 0.01), interval: 0, repeats: false) { [weak self] _ in
             guard let self = self, self.animMode == .robot else { return }
-            if self.model.mood != .thinking { self.animMode = .off; self.updateAnimation(); return }
+            if self.model.mascotMood != .thinking { self.animMode = .off; self.updateAnimation(); return }
             self.scheduleRobotFrame()
         }
         t.tolerance = 0.03

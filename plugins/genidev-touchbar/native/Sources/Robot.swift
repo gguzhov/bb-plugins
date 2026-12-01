@@ -31,7 +31,7 @@ enum Mood: String, CaseIterable {
         if s.threadsError > 0 { return .upset }
         if happyEvent { return .happy }
         if s.threadsWaiting > 0 { return .asking }
-        if s.threadsWorking > 0 { return .thinking }
+        if s.remaining > 0 { return .thinking }
         if allDone(s) { return .happy }
         return .sleeping
     }
@@ -341,19 +341,26 @@ enum Calm {
         Lang.en ? "\(n) \(enPlural(n, "project", "projects"))" : "\(n) \(Fmt.plural(n, "проект", "проекта", "проектов"))"
     }
 
-    /// Project label: "2 проекта"; at zero: "ждёт ответа" (yellow), "ошибка" (red) or "пауза" (grey).
+    /// Project count during a live turn and a status for the rest of the open plans.
     static func label(_ s: SnapshotSummary) -> (text: String, color: Color) {
+        if s.remaining == 0 { return (L("отдых", "resting"), Palette.secondary) }
         if s.projectsWorking > 0 { return (projects(s.projectsWorking), .white) }
         if s.threadsWaiting > 0 { return (L("ждёт ответа", "waiting"), Palette.color(.waiting)) }
         if s.threadsError > 0 { return (L("ошибка", "error"), Palette.color(.error)) }
-        return (L("пауза", "paused"), Palette.secondary)
+        return (L("выполнение", "in progress"), Palette.color(.working))
     }
 
-    static func count(_ s: SnapshotSummary) -> String { "\(s.done)/\(s.total)" }
+    static func count(_ s: SnapshotSummary) -> String {
+        let n = s.remaining
+        return L("\(n) \(Fmt.plural(n, "задача", "задачи", "задач"))", "\(n) \(enPlural(n, "task", "tasks"))")
+    }
 
 
     /// Thoughts in the order they rotate (one every 6 s). Working threads, freshest first.
     static func thoughts(cards: [SnapshotCard], summary s: SnapshotSummary) -> [String] {
+        if s.remaining == 0 {
+            return [Mood.allDone(s) ? L("Всё готово", "All done") : L("Отдыхаю, задач нет", "Resting, no tasks")]
+        }
         let working = cards.filter { $0.state == .working }.sorted { $0.updatedAt > $1.updatedAt }
         func what(_ c: SnapshotCard) -> String? {
             let t = c.current?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
@@ -374,8 +381,11 @@ enum Calm {
         if s.threadsError > 0 { return [L("Что-то сломалось", "Something broke")] }
         if let w = cards.first(where: { $0.state == .waiting }) { return [L("Жду вашего ответа: ", "Waiting for your answer: ") + w.project] }
         if s.threadsWaiting > 0 { return [L("Жду вашего ответа", "Waiting for your answer")] }
-        if Mood.allDone(s) { return [L("Всё готово", "All done")] }
-        return [L("Отдыхаю, в работе ничего нет", "Resting, nothing in work")]
+        let next = cards.first { $0.state != .done && $0.remaining > 0 }
+        if let next, let task = what(next) ?? RowText.nextTicket(next)?.title {
+            return [L("Выполнение · следующая: \(task)", "In progress · next: \(task)")]
+        }
+        return [L("Выполнение · остались задачи", "In progress · tasks remaining")]
     }
 
     static func thoughtIndex(at t: Double, count: Int) -> Int {
@@ -426,15 +436,16 @@ struct CalmContent: View {
     var body: some View {
         let summary = model.totals
         let mood = model.mood
-        let ring = RingView(fraction: Fmt.fraction(done: summary.done, total: summary.total), state: .idle,
+        let fraction = summary.remaining > 0 ? Fmt.fraction(done: summary.done, total: summary.total) : 0
+        let ring = RingView(fraction: fraction, state: .idle,
                             size: WingMath.ringSize, line: 2.5, animate: false, color: mood.accent)
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel(Text(L("Выполнено задач", "Tasks completed")))
+            .accessibilityLabel(Text(L("Осталось задач", "Tasks remaining")))
             .accessibilityValue(Text(Calm.count(summary)))
 
         HStack(spacing: 0) {
             HStack(spacing: CalmMath.ringGap) {
-                RobotView(mood: mood, size: CalmMath.robotSize, animate: animate, clock: model.clock, antennaPulse: false,
+                RobotView(mood: model.mascotMood, size: CalmMath.robotSize, animate: animate, clock: model.clock, antennaPulse: false,
                           fixedT: model.staticRender ? model.frozenT : nil)
                 if layout.rightMode == .left { ring }
             }
@@ -462,7 +473,7 @@ struct RobotRow: View {
 
     private func content(t: Double) -> some View {
         let s = model.totals
-        let mood = model.mood(at: Date(timeIntervalSinceReferenceDate: t))
+        let mood = model.mascotMood
         let all = Calm.thoughts(cards: model.cards, summary: s)
         let i = Calm.thoughtIndex(at: t, count: all.count)
         return HStack(spacing: 9) {
@@ -492,7 +503,7 @@ struct RobotRow: View {
     }
 
     var body: some View {
-        if model.staticRender || !model.expanded {
+        if model.staticRender || !model.expanded || model.mascotMood != .thinking {
             content(t: model.frozenT ?? 0.5)
         } else {
             Clocked(model.clock) { t in content(t: t) }

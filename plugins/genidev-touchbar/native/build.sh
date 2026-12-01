@@ -7,7 +7,7 @@ cd "$(dirname "$0")"
 
 APP_NAME="BBTouchbar"
 BUNDLE_ID="app.gguzhov.bb-touchbar"
-VERSION="0.2.1"
+VERSION="0.2.2"
 MIN_OS="13.0"
 BUILD="${BB_TOUCHBAR_BUILD_DIR:-build}"
 APP="$BUILD/$APP_NAME.app"

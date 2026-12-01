@@ -654,7 +654,7 @@ struct TicketLine: View {
     }
 }
 
-/// Exact counts are shown in the expanded panel, next to its settings.
+/// Remaining tasks and project status, next to the panel settings.
 struct HeaderBar: View {
     @ObservedObject var model: AppModel
     let layout: Layout
@@ -668,7 +668,7 @@ struct HeaderBar: View {
                 .font(.system(size: 12, weight: .semibold).monospacedDigit())
                 .foregroundColor(.white)
                 .lineLimit(1)
-                .accessibilityLabel(Text(L("Выполнено задач", "Tasks completed")))
+                .accessibilityLabel(Text(L("Осталось задач", "Tasks remaining")))
                 .accessibilityValue(Text(Calm.count(summary)))
                 .padding(.leading, PanelMath.headerPad)
                 .frame(width: side, alignment: .leading)

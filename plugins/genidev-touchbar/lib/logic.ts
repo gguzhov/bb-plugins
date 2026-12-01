@@ -283,6 +283,7 @@ export function summarize(cards: readonly SnapshotCard[]): SnapshotSummary {
     threadsError: 0,
     done: 0,
     total: 0,
+    tasksRemaining: 0,
     tasksInWorking: 0,
     doneInWorking: 0,
   };
@@ -297,6 +298,7 @@ export function summarize(cards: readonly SnapshotCard[]): SnapshotSummary {
     else if (card.state === "error") summary.threadsError += 1;
     summary.done += card.done;
     summary.total += card.total;
+    if (card.state !== "done") summary.tasksRemaining += Math.max(0, card.remaining);
   }
   summary.projects = projects.size;
   summary.projectsWorking = projectsWorking.size;

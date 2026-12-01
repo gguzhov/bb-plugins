@@ -60,7 +60,7 @@ enum Renderer {
               + "; выбран «\(model.filter.title)», в списке \(model.visibleCards.count), раскрыта: \(model.expandedId ?? "нет"), под курсором: \(model.hoveredId ?? "нет")")
         print("полоска: спокойный режим; итог: проектов в работе \(s0.projectsWorking), задачи \(s0.done)/\(s0.total)"
               + (snap?.summary == nil ? " (посчитано по карточкам)" : " (summary плагина)")
-              + "; настроение: \(model.mood.title); подпись панели: «\(Calm.label(s0).text)»")
+              + "; талисман: \(model.mascotMood.title); шапка: «\(Calm.count(s0)) · \(Calm.label(s0).text)»")
         let tNow = model.frozenT ?? 0.5
         print("заголовок панели (одна строка): «\(Calm.thought(cards: model.cards, summary: s0, at: tNow))»; мыслей по кругу: \(Calm.thoughts(cards: model.cards, summary: s0).count)")
         let tw = PanelMath.trackWidth(L)
@@ -576,14 +576,16 @@ enum SelfTest {
         check("ноль, один ждёт", Calm.label(S(0, q: 1)).text, "ждёт ответа")
         check("ноль, ждёт и ошибка -> «ждёт ответа»", Calm.label(S(0, q: 1, e: 1)).text, "ждёт ответа")
         check("ноль, ошибка", Calm.label(S(0, e: 1)).text, "ошибка")
-        check("ноль, все на паузе", Calm.label(S(0)).text, "пауза")
-        check("ноль, все готовы", Calm.label(S(0, done: 20, total: 20)).text, "пауза")
+        check("в очереди есть задачи, активного хода нет", Calm.label(S(0)).text, "выполнение")
+        check("ноль оставшихся задач", Calm.label(S(0, done: 20, total: 20)).text, "отдых")
+        check("история выполненных задач не попадает в счётчик", Calm.count(S(0, done: 20, total: 20)), "0 задач")
+        check("счётчик незакрытых задач", Calm.count(S(0)), "10 задач")
         print("Приоритет настроений:")
         check("ошибка + ждёт + работа", Mood.from(S(1, w: 1, q: 1, e: 1)).rawValue, "upset")
         check("ждёт + работа", Mood.from(S(1, w: 1, q: 1)).rawValue, "asking")
         check("только работа", Mood.from(S(1, w: 2)).rawValue, "thinking")
         check("все готовы", Mood.from(S(0, done: 20, total: 20)).rawValue, "happy")
-        check("пауза", Mood.from(S(0)).rawValue, "sleeping")
+        check("есть незакрытые задачи без активного хода", Mood.from(S(0)).rawValue, "thinking")
         check("пусто (0/0) -> спит", Mood.from(S(0, done: 0, total: 0)).rawValue, "sleeping")
         check("«план готов» поверх «думает»", Mood.from(S(1, w: 1), happyEvent: true).rawValue, "happy")
         check("«план готов» поверх «спрашивает»", Mood.from(S(0, q: 1), happyEvent: true).rawValue, "happy")
@@ -615,7 +617,15 @@ enum SelfTest {
         let e1 = [mk(3, .error), mk(4, .idle)]
         check("никто не работает, ошибка", Calm.thought(cards: e1, summary: SnapshotSummary(cards: e1), at: 0), "Что-то сломалось в ostrov-stats")
         let p1 = [mk(4, .idle), mk(2, .idle)]
-        check("все на паузе", Calm.thought(cards: p1, summary: SnapshotSummary(cards: p1), at: 0), "Отдыхаю, в работе ничего нет")
+        let queued = Calm.thought(cards: p1, summary: SnapshotSummary(cards: p1), at: 0)
+        check("нет активных ходов, очередь есть", String(queued.hasPrefix("Выполнение")), "true")
+        mh.apply(Snapshot(generatedAt: gen, cards: p1))
+        check("талисман двигается с задачами без активного хода", mh.mascotMood.rawValue, "thinking")
+        var closedBeforeAcceptance = demo[0]
+        closedBeforeAcceptance.state = .done
+        mh.apply(Snapshot(generatedAt: gen, cards: [closedBeforeAcceptance]))
+        check("закрытый план не мешает отдыху", Calm.count(mh.totals), "0 задач")
+        check("талисман стоит на месте без открытых задач", mh.mascotMood.rawValue, "sleeping")
         let d1s = [demo[5]]
         check("все готовы", Calm.thought(cards: d1s, summary: SnapshotSummary(cards: d1s), at: 0), "Всё готово")
         check("все готовы -> настроение", Mood.from(SnapshotSummary(cards: d1s)).rawValue, "happy")

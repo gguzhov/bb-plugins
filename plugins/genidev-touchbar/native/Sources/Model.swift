@@ -182,10 +182,13 @@ struct SnapshotSummary: Codable, Equatable {
     /// Added later: nil from an older plugin, then counted over the cards.
     var tasksInWorking: Int? = nil
     var doneInWorking: Int? = nil
+    var tasksRemaining: Int? = nil
+
+    var remaining: Int { max(0, tasksRemaining ?? (total - done)) }
 
     init(projectsWorking: Int, projects: Int, threads: Int, threadsWorking: Int,
          threadsWaiting: Int, threadsError: Int, done: Int, total: Int,
-         tasksInWorking: Int? = nil, doneInWorking: Int? = nil) {
+         tasksInWorking: Int? = nil, doneInWorking: Int? = nil, tasksRemaining: Int? = nil) {
         self.projectsWorking = projectsWorking
         self.projects = projects
         self.threads = threads
@@ -196,6 +199,7 @@ struct SnapshotSummary: Codable, Equatable {
         self.total = total
         self.tasksInWorking = tasksInWorking
         self.doneInWorking = doneInWorking
+        self.tasksRemaining = tasksRemaining
     }
 
     /// Same rules as the plugin, over the cards we have.
@@ -210,7 +214,8 @@ struct SnapshotSummary: Codable, Equatable {
                   done: cards.reduce(0) { $0 + max(0, $1.done) },
                   total: cards.reduce(0) { $0 + max(0, $1.total) },
                   tasksInWorking: working.reduce(0) { $0 + max(0, $1.total) },
-                  doneInWorking: working.reduce(0) { $0 + max(0, $1.done) })
+                  doneInWorking: working.reduce(0) { $0 + max(0, $1.done) },
+                  tasksRemaining: cards.filter { $0.state != .done }.reduce(0) { $0 + max(0, $1.remaining) })
     }
 
     /// Lenient: a missing number reads as 0 instead of dropping the snapshot.
@@ -221,7 +226,8 @@ struct SnapshotSummary: Codable, Equatable {
         self.init(projectsWorking: n(.projectsWorking), projects: n(.projects), threads: n(.threads),
                   threadsWorking: n(.threadsWorking), threadsWaiting: n(.threadsWaiting),
                   threadsError: n(.threadsError), done: n(.done), total: n(.total),
-                  tasksInWorking: o(.tasksInWorking), doneInWorking: o(.doneInWorking))
+                  tasksInWorking: o(.tasksInWorking), doneInWorking: o(.doneInWorking),
+                  tasksRemaining: o(.tasksRemaining))
     }
 }
 
@@ -237,10 +243,11 @@ struct Snapshot: Codable, Equatable {
     /// plugin does not send are counted over the cards too.
     var totals: SnapshotSummary {
         guard var s = summary else { return SnapshotSummary(cards: cards) }
-        if s.tasksInWorking == nil || s.doneInWorking == nil {
+        if s.tasksInWorking == nil || s.doneInWorking == nil || s.tasksRemaining == nil {
             let byCards = SnapshotSummary(cards: cards)
             if s.tasksInWorking == nil { s.tasksInWorking = byCards.tasksInWorking }
             if s.doneInWorking == nil { s.doneInWorking = byCards.doneInWorking }
+            if s.tasksRemaining == nil { s.tasksRemaining = byCards.tasksRemaining }
         }
         return s
     }
