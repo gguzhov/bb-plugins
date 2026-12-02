@@ -45,9 +45,9 @@
   overflow-wrap: anywhere;
   white-space: normal;
   color: var(--foreground);
-  font-size: 16px;
-  font-weight: 650;
-  line-height: 1.35;
+  font-size: 14px;
+  font-weight: 400;
+  line-height: 1.4;
   text-align: start;
 }
 
@@ -74,7 +74,7 @@
 
 .genidev-question-form fieldset button[aria-pressed] > span:nth-child(2) > span:first-child {
   font-size: 14px;
-  font-weight: 600;
+  font-weight: 400;
   line-height: 1.35;
 }
 
@@ -107,12 +107,12 @@
   margin-block-start: 10px;
 }
 
+.genidev-question-form .genidev-question-actions:has(.genidev-question-back) {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
 .genidev-question-actions > div {
-  display: grid;
-  grid-auto-flow: column;
-  grid-auto-columns: minmax(0, 1fr);
-  align-items: stretch;
-  gap: 6px;
+  display: contents;
 }
 
 .genidev-question-actions :is(.genidev-question-cancel, .genidev-question-back, .genidev-question-forward) {
@@ -120,30 +120,31 @@
   min-width: 0;
   height: auto;
   min-height: 48px;
+  box-sizing: border-box;
+  align-self: stretch;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid transparent;
   border-radius: 8px;
   padding: 8px;
+  text-align: center;
   white-space: normal;
   overflow-wrap: anywhere;
   font-size: 14px;
-  font-weight: 600;
+  font-weight: 500;
   line-height: 1.25;
 }
 
 .genidev-question-actions .genidev-question-cancel {
-  border: 1px solid var(--border);
+  border-color: var(--border);
 }
 
-.genidev-question-cancel-note {
+.genidev-question-action-error {
   grid-column: 1 / -1;
-  color: var(--muted-foreground);
-  font-size: 12px;
+  margin: 0;
+  color: var(--destructive-text, var(--foreground));
+  font-size: 13px;
   line-height: 1.4;
-}
-
-@container (max-width: 380px) {
-  .genidev-question-actions:has(.genidev-question-back) {
-    grid-template-columns: minmax(0, 1fr);
-  }
 }
 
 /* Liquid Glass can keep the grid and an excluded item's earlier marks hidden. */

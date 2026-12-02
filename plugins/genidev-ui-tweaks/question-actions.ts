@@ -1,7 +1,9 @@
+import { NewQuestionError } from "./question-retry.ts";
+
 export const QUESTION_FORM = "[data-question-form]";
 export const QUESTION_ACTIONS = `${QUESTION_FORM} > div:last-child > button[type="button"]`;
 
-const CANCEL = { Cancel: "Отменить вопрос" };
+const CANCEL = { Cancel: "Новый вопрос" };
 const BACK = { Back: "Назад" };
 const FORWARD = { Next: "Далее", Submit: "Ответить", "Submit answer": "Ответить" };
 
@@ -29,8 +31,9 @@ export type QuestionActions = {
   cancel: Action;
   back: Action | null;
   forward: Action;
-  note: HTMLElement | null;
-  describedBy: string | null;
+  request: () => Promise<void>;
+  intercept: (event: Event) => void;
+  error: HTMLElement | null;
 };
 
 function resetAction(action: Action | null, className: string): void {
@@ -46,19 +49,16 @@ export function restoreQuestionActions(actions: QuestionActions | null): void {
   resetAction(actions.forward, "genidev-question-forward");
   actions.form.classList.remove("genidev-question-form");
   actions.footer.classList.remove("genidev-question-actions");
-  if (actions.note) {
-    const button = actions.cancel.button;
-    if (actions.describedBy === null) button.removeAttribute("aria-describedby");
-    else button.setAttribute("aria-describedby", actions.describedBy);
-    actions.note.remove();
-  }
+  actions.cancel.button.removeEventListener("click", actions.intercept, true);
+  actions.cancel.button.removeAttribute("aria-busy");
+  actions.error?.remove();
 }
 
 /** Re-label the native controls only when both the cancel and forward actions are identified. */
 export function updateQuestionActions(
   form: Element,
   previous: QuestionActions | null,
-  stopTurnNoteId: string | null,
+  request: () => Promise<void>,
 ): QuestionActions | null {
   const footer = form.lastElementChild;
   const cancel = readAction(footer?.querySelector<HTMLButtonElement>(':scope > button[type="button"]') ?? null, CANCEL, previous?.cancel);
@@ -87,16 +87,41 @@ export function updateQuestionActions(
     if (action && action.node.data !== action.caption) action.node.data = action.caption;
   }
 
-  const describedBy = previous ? previous.describedBy : cancel.button.getAttribute("aria-describedby");
-  let note = previous?.note ?? null;
-  if (!note && stopTurnNoteId !== null) {
-    note = form.ownerDocument.createElement("small");
-    note.id = stopTurnNoteId;
-    note.className = "genidev-question-cancel-note";
-    note.textContent = "Отмена остановит текущий ход агента.";
-    footer.append(note);
-    cancel.button.setAttribute("aria-describedby", [describedBy, note.id].filter(Boolean).join(" "));
+  if (previous) {
+    previous.request = request;
+    previous.forward = forward;
+    previous.back = back;
+    previous.cancel = cancel;
+    return previous;
   }
 
-  return { form, footer, cancel, back, forward, note, describedBy };
+  let busy = false;
+  const actions: QuestionActions = {
+    form, footer, cancel, back, forward, request, error: null,
+    intercept(event) {
+      // The native Cancel handler for provider questions stops the turn.
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      const button = actions.cancel.button;
+      if (busy || button.disabled) return;
+      busy = true;
+      actions.error?.remove();
+      actions.error = null;
+      button.setAttribute("aria-busy", "true");
+      void Promise.resolve().then(() => actions.request()).catch((error: unknown) => {
+        if (!button.classList.contains("genidev-question-cancel") || !button.isConnected) return;
+        const line = form.ownerDocument.createElement("p");
+        line.className = "genidev-question-action-error";
+        line.setAttribute("role", "alert");
+        line.textContent = error instanceof NewQuestionError ? error.message : "Не удалось запросить новый вопрос. Попробуй ещё раз.";
+        footer.append(line);
+        actions.error = line;
+      }).finally(() => {
+        busy = false;
+        button.removeAttribute("aria-busy");
+      });
+    },
+  };
+  cancel.button.addEventListener("click", actions.intercept, true);
+  return actions;
 }

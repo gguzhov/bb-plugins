@@ -104,27 +104,48 @@ for (const variant of ["provider", "plugin"]) {
     assert.deepEqual(row.actions, ["submit answer"]);
   });
 
-  test(`${variant}: отмена завершает свой запрос штатной кнопкой`, async (t) => {
+  test(`${variant}: новый вопрос не вызывает нативную отмену`, async (t) => {
     const { document, mount } = fixture(t);
     const row = mount("one", { variant });
-    const dispose = installQuestionBanners(document);
+    const requested = [];
+    const dispose = installQuestionBanners(document, async (target) => {
+      assert.equal(target.isCurrent(), true);
+      requested.push([target.kind, target.prompt]);
+      row.wrap.remove();
+    });
     t.after(dispose);
     row.main.click();
-    const note = row.body.querySelector(".genidev-question-cancel-note");
-    assert.equal(row.cancel.textContent, "Отменить вопрос");
-    if (variant === "provider") {
-      assert.equal(note.textContent, "Отмена остановит текущий ход агента.");
-      assert.equal(row.cancel.contains(note), false);
-      assert.equal(row.cancel.getAttribute("aria-describedby"), note.id);
-    } else {
-      assert.equal(note, null);
-    }
+    assert.equal(row.body.querySelector(".genidev-question-cancel-note"), null);
+    assert.equal(row.cancel.textContent, "Новый вопрос");
     row.cancel.click();
     await flush();
     assert.equal(row.wrap.isConnected, false);
-    assert.deepEqual(row.actions, [variant === "provider" ? "stop thread" : "cancel interaction"]);
+    assert.deepEqual(row.actions, []);
+    assert.deepEqual(requested, [[variant, prompt]]);
   });
 }
+
+test("двойное нажатие не отправляет два запроса и ошибка оставляет форму открытой", async (t) => {
+  const { document, mount } = fixture(t);
+  const row = mount("one");
+  let requests = 0;
+  let reject;
+  const request = new Promise((_, fail) => { reject = fail; });
+  const dispose = installQuestionBanners(document, () => { requests++; return request; });
+  t.after(dispose);
+  row.main.click();
+  row.cancel.click();
+  row.cancel.click();
+  await flush();
+  assert.equal(requests, 1);
+  assert.equal(row.cancel.getAttribute("aria-busy"), "true");
+  reject(new Error("test"));
+  await flush();
+  assert.equal(row.body.hidden, false);
+  assert.ok(row.body.querySelector('[role="alert"]'));
+  assert.deepEqual(row.actions, []);
+  assert.equal(row.cancel.hasAttribute("aria-busy"), false);
+});
 
 test("активный текст обновляется, а следующий необработанный вопрос остаётся свёрнут", async (t) => {
   const { document, mount } = fixture(t);

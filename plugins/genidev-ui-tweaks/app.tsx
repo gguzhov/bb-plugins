@@ -14,11 +14,12 @@ import "./styles/header-touch.css";
 import "./styles/third-party-fixes.css";
 import "./styles/question-banner.css";
 import { useEffect } from "react";
-import { definePluginApp, useBbNavigate, useRealtime, useRpc, useSettings } from "@get-bb/plugin-sdk/app";
+import { definePluginApp, useBbContext, useBbNavigate, useRealtime, useRpc, useSdk, useSettings } from "@get-bb/plugin-sdk/app";
 import { installCloseOnChat } from "./close-on-chat";
 import { installThemePerformance } from "./theme-performance";
 import { installHeaderLabels } from "./header-labels";
 import { installQuestionBanners } from "./question-banner";
+import { requestNewQuestion } from "./question-retry";
 import { runAnchors } from "./anchors";
 import { CHECK_CHANNEL } from "./check-protocol";
 import type { rpcContract } from "./server";
@@ -31,6 +32,8 @@ const LABELS_KEY = "__genidevUiTweaksHeaderLabels";
     и снимает его при выгрузке плагина (reload не задваивает слушатель). */
 function GenidevUiTweaksStyles() {
   const navigate = useBbNavigate();
+  const { threadId } = useBbContext();
+  const sdk = useSdk();
   const rpc = useRpc<typeof rpcContract>();
   const settings = useSettings().values;
   const reduceThemeStyleWork = settings?.reduceThemeStyleWork === true;
@@ -52,7 +55,10 @@ function GenidevUiTweaksStyles() {
     return () => { dispose(); if (holder[key] === dispose) delete holder[key]; };
   }, [bento, github, navigate, home]);
   useEffect(() => reduceThemeStyleWork ? installThemePerformance(document) : undefined, [reduceThemeStyleWork]);
-  useEffect(() => installQuestionBanners(document), []);
+  useEffect(() => installQuestionBanners(document, (target) => {
+    if (!threadId) return Promise.reject(new Error("Тред вопроса не найден."));
+    return requestNewQuestion(sdk.threads.interactions, threadId, target);
+  }), [sdk, threadId]);
   // Самопроверка якорей: по запросу `bb genidev-ui-tweaks check` и один раз после загрузки. Без наблюдателей и опросов.
   const send = (id: string | null) => {
     rpc.call("report", { report: { id, results: runAnchors(document) } }).catch(() => {});

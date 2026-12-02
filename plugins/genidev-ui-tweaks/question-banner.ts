@@ -1,3 +1,4 @@
+import type { NewQuestionTarget } from "./question-retry.ts";
 import { QUESTION_FORM, restoreQuestionActions, updateQuestionActions, type QuestionActions } from "./question-actions.ts";
 
 const COMPOSER = '[data-promptbox-shell]:not([data-app-composer-role="secondary"])';
@@ -84,7 +85,10 @@ function restoreRow(banner: Element, row: QuestionRow): void {
 }
 
 /** Reuse BB's disclosure and form, including its answer state and validation. */
-export function installQuestionBanners(doc: Document): () => void {
+export function installQuestionBanners(
+  doc: Document,
+  askAgain: (target: NewQuestionTarget) => Promise<void> = async () => { throw new Error("Тред вопроса не найден."); },
+): () => void {
   const win = doc.defaultView;
   if (!win) return () => {};
   const rows = new Map<Element, QuestionRow>();
@@ -129,8 +133,12 @@ export function installQuestionBanners(doc: Document): () => void {
         repeatedPrompt?.classList.add("genidev-question-repeat");
         row.repeatedPrompt = repeatedPrompt;
       }
-      const stopTurnNoteId = banner.matches(PROVIDER_QUESTION) ? `${row.caption.id}-cancel` : null;
-      row.actions = updateQuestionActions(form, row.actions, stopTurnNoteId);
+      row.actions = updateQuestionActions(form, row.actions, () => askAgain({
+        kind: banner.matches(PROVIDER_QUESTION) ? "provider" : "plugin",
+        prompt,
+        isCurrent: () => banner.isConnected && banner.querySelector(QUESTION_PROMPT)?.textContent?.trim() === prompt &&
+          rows.has(banner),
+      }));
       // When one of several requests settles, BB can open the next by default.
       // Respect any disclosure the user has already touched.
       if (!row.clicked && button.getAttribute("aria-expanded") === "true") {
