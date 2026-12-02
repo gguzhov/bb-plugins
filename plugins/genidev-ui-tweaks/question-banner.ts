@@ -1,11 +1,14 @@
+import { QUESTION_FORM, restoreQuestionActions, updateQuestionActions, type QuestionActions } from "./question-actions.ts";
+
 const COMPOSER = '[data-promptbox-shell]:not([data-app-composer-role="secondary"])';
 const STACK = `${COMPOSER} > .grid`;
 const PLUGIN_REQUEST = '[data-testid="plugin-request-banner"][data-request-kind="ask-user-question/ask-user-question"]';
+const PROVIDER_QUESTION = '[data-testid="user-question-banner"]';
 export const QUESTION_BANNER = [
-  '[data-testid="user-question-banner"]:not([data-presentation="inline"])',
+  `${PROVIDER_QUESTION}:not([data-presentation="inline"])`,
   `${PLUGIN_REQUEST} > [data-testid="plugin-interaction-shell"]:not([data-presentation="inline"])`,
 ].join(", ");
-export const QUESTION_PROMPT = "[data-question-form] fieldset legend";
+export const QUESTION_PROMPT = `${QUESTION_FORM} fieldset legend`;
 export const QUESTION_TOGGLE = "button[aria-expanded][aria-controls]";
 const DECK_UI = "data-lg-dock-ui";
 const DECK_CHANGE = "liquid-glass:composer-dock-change";
@@ -18,6 +21,7 @@ type QuestionRow = {
   labelledBy: string | null;
   deckItem: Element | null;
   ownsDeckMark: boolean;
+  actions: QuestionActions | null;
   clicked: boolean;
   collapsing: boolean;
   rememberClick: (event: Event) => void;
@@ -52,7 +56,7 @@ function prepareRow(
   deckItem?.classList.add("genidev-question-stack-item");
   if (ownsDeckMark) deckItem.setAttribute(DECK_UI, "");
   const row: QuestionRow = {
-    header, button, label, caption, labelledBy, deckItem, ownsDeckMark, clicked: false, collapsing: false,
+    header, button, label, caption, labelledBy, deckItem, ownsDeckMark, actions: null, clicked: false, collapsing: false,
     rememberClick: (event) => {
       if (!row.collapsing && (event.target as Element | null)?.closest(QUESTION_TOGGLE)) row.clicked = true;
     },
@@ -62,6 +66,7 @@ function prepareRow(
 }
 
 function restoreRow(banner: Element, row: QuestionRow): void {
+  restoreQuestionActions(row.actions);
   row.header.removeEventListener("click", row.rememberClick, true);
   if (row.button.getAttribute("aria-labelledby") === row.caption.id) {
     if (row.labelledBy === null) row.button.removeAttribute("aria-labelledby");
@@ -90,8 +95,10 @@ export function installQuestionBanners(doc: Document): () => void {
       const header = banner.firstElementChild;
       const button = header?.querySelector<HTMLButtonElement>(QUESTION_TOGGLE);
       const label = button?.querySelector("span[title]");
-      const prompt = banner.querySelector(QUESTION_PROMPT)?.textContent?.trim();
-      if (!header || !button || !label || !prompt) continue;
+      const legend = banner.querySelector(QUESTION_PROMPT);
+      const prompt = legend?.textContent?.trim();
+      const form = legend?.closest(QUESTION_FORM);
+      if (!header || !button || !label || !prompt || !form) continue;
       current.add(banner);
       let row = rows.get(banner);
       const clicked = row?.clicked ?? false;
@@ -111,6 +118,8 @@ export function installQuestionBanners(doc: Document): () => void {
         row.caption.textContent = prompt;
         row.caption.title = prompt;
       }
+      const stopTurnNoteId = banner.matches(PROVIDER_QUESTION) ? `${row.caption.id}-cancel` : null;
+      row.actions = updateQuestionActions(form, row.actions, stopTurnNoteId);
       // When one of several requests settles, BB can open the next by default.
       // Respect any disclosure the user has already touched.
       if (!row.clicked && button.getAttribute("aria-expanded") === "true") {

@@ -3,6 +3,7 @@
 // Модуль чистый (без React и без браузерных API, кроме переданного document), поэтому его проверяют тесты.
 
 import { QUESTION_BANNER, QUESTION_PROMPT, QUESTION_TOGGLE } from "./question-banner.ts";
+import { QUESTION_ACTIONS } from "./question-actions.ts";
 
 /** Селектор, который должен найтись в живом окне bb. */
 export interface Anchor {
@@ -38,6 +39,7 @@ export const TWEAKS: readonly Tweak[] = [
       { selector: QUESTION_BANNER, when: null, whenLabel: "в треде нет вопроса" },
       { selector: QUESTION_PROMPT, when: QUESTION_BANNER },
       { selector: QUESTION_TOGGLE, when: QUESTION_BANNER },
+      { selector: QUESTION_ACTIONS, when: QUESTION_BANNER },
       { selector: "[data-lg-dock-collapsed], [data-lg-dock-empty], [data-lg-dock-hidden], [data-lg-dock-stack], [data-lg-dock-leaf]", when: null, whenLabel: "колода Liquid Glass не показана" },
     ],
   },

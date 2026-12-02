@@ -24,13 +24,13 @@ function fixture(t) {
       </div>
       <div id="${id}">
         <div data-question-form>
-          <fieldset><legend></legend><label><input type="radio">Вариант А</label></fieldset>
-          <button type="button">Submit answer</button>
+          <div><fieldset><legend></legend><div><button type="button" aria-pressed="false">Вариант А</button></div></fieldset></div>
+          <div><button type="button">Cancel</button><div><button type="button" disabled><svg></svg>Submit answer</button></div></div>
         </div>
       </div>`;
     const legend = banner.querySelector("legend");
     legend.textContent = question;
-    const [main, chevron, submit] = banner.querySelectorAll("button");
+    const [main, chevron, choice, cancel, submit] = banner.querySelectorAll("button");
     const body = banner.querySelector("[data-question-form]").parentElement;
     const show = (value) => {
       for (const button of [main, chevron]) button.setAttribute("aria-expanded", String(value));
@@ -45,9 +45,21 @@ function fixture(t) {
       wrap.dataset.requestKind = variant === "plugin" ? "ask-user-question/ask-user-question" : "another-plugin/dialog";
       wrap.append(banner);
     }
-    submit.addEventListener("click", () => wrap.remove());
+    const actions = [];
+    choice.addEventListener("click", () => {
+      choice.setAttribute("aria-pressed", "true");
+      submit.disabled = false;
+    });
+    cancel.addEventListener("click", () => {
+      actions.push(variant === "provider" ? "stop thread" : "cancel interaction");
+      wrap.remove();
+    });
+    submit.addEventListener("click", () => {
+      actions.push("submit answer");
+      wrap.remove();
+    });
     stack.append(wrap);
-    return { banner, wrap, main, chevron, legend, body, submit, show };
+    return { banner, wrap, main, chevron, legend, body, choice, cancel, submit, actions, show };
   };
   return { window, document, stack, mount };
 }
@@ -75,15 +87,37 @@ for (const variant of ["provider", "plugin"]) {
     await flush();
     assert.equal(row.body.hidden, false);
 
-    const choice = row.body.querySelector("input");
-    choice.click();
+    assert.equal(row.submit.textContent, "Ответить");
+    assert.ok(row.submit.disabled);
+    row.choice.click();
     row.main.click();
     row.main.click();
-    assert.equal(choice.checked, true);
+    assert.equal(row.choice.getAttribute("aria-pressed"), "true");
     row.submit.click();
     await flush();
     assert.equal(document.querySelector(".genidev-question-banner"), null);
     assert.equal(row.wrap.hasAttribute("data-lg-dock-ui"), false);
+    assert.deepEqual(row.actions, ["submit answer"]);
+  });
+
+  test(`${variant}: отмена завершает свой запрос штатной кнопкой`, async (t) => {
+    const { document, mount } = fixture(t);
+    const row = mount("one", { variant });
+    const dispose = installQuestionBanners(document);
+    t.after(dispose);
+    row.main.click();
+    const note = row.cancel.querySelector(".genidev-question-cancel-note");
+    assert.equal(row.cancel.firstChild.data, "Отменить вопрос");
+    if (variant === "provider") {
+      assert.equal(note.textContent, "Остановит текущий ход");
+      assert.equal(row.cancel.getAttribute("aria-describedby"), note.id);
+    } else {
+      assert.equal(note, null);
+    }
+    row.cancel.click();
+    await flush();
+    assert.equal(row.wrap.isConnected, false);
+    assert.deepEqual(row.actions, [variant === "provider" ? "stop thread" : "cancel interaction"]);
   });
 }
 
@@ -101,6 +135,7 @@ test("активный текст обновляется, а следующий 
   assert.equal(first.body.hidden, false);
   assert.equal(first.main.querySelector(".genidev-question-prompt").textContent, "Следующий пункт первого вопроса?");
 
+  first.choice.click();
   first.submit.click();
   next.show(true);
   await flush();
@@ -112,6 +147,38 @@ test("активный текст обновляется, а следующий 
   await flush();
   assert.equal(next.body.hidden, false);
   assert.equal(next.main.querySelector(".genidev-question-prompt").textContent, "Уточнение?");
+});
+
+test("Далее и Назад сохраняются при переключении вопросов", async (t) => {
+  const { document, mount } = fixture(t);
+  const row = mount("one");
+  row.submit.lastChild.data = "Next";
+  row.submit.disabled = false;
+  const back = document.createElement("button");
+  back.type = "button";
+  back.textContent = "Back";
+  row.submit.before(back);
+  const dispose = installQuestionBanners(document);
+  t.after(dispose);
+  assert.equal(row.submit.textContent, "Далее");
+  assert.equal(back.textContent, "Назад");
+  row.submit.lastChild.data = "Submit answer";
+  await flush();
+  assert.equal(row.submit.textContent, "Ответить");
+  dispose();
+  assert.equal(row.submit.textContent, "Submit answer");
+  assert.equal(back.textContent, "Back");
+});
+
+test("на незнакомой форме плагин не создаёт свою отмену", (t) => {
+  const { document, mount } = fixture(t);
+  const row = mount("one");
+  row.cancel.textContent = "Keep for later";
+  const dispose = installQuestionBanners(document);
+  t.after(dispose);
+  assert.equal(row.cancel.textContent, "Keep for later");
+  assert.equal(row.submit.textContent, "Submit answer");
+  assert.equal(document.querySelector(".genidev-question-actions"), null);
 });
 
 test("несвязанные формы остаются штатными, а выгрузка плагина убирает его изменения", async (t) => {
@@ -129,6 +196,7 @@ test("несвязанные формы остаются штатными, а в
     assert.equal(row.body.hidden, false);
     assert.equal(row.main.hasAttribute("aria-labelledby"), false);
     assert.equal(row.wrap.hasAttribute("data-lg-dock-ui"), false);
+    assert.equal(row.cancel.textContent, "Cancel");
   }
   question.main.click();
   await flush();
@@ -137,4 +205,7 @@ test("несвязанные формы остаются штатными, а в
   assert.equal(question.wrap.hasAttribute("data-lg-dock-ui"), false);
   assert.equal(question.main.querySelector(".genidev-question-prompt"), null);
   assert.equal(question.body.hidden, false);
+  assert.equal(question.cancel.textContent, "Cancel");
+  assert.equal(question.cancel.hasAttribute("aria-describedby"), false);
+  assert.equal(question.submit.textContent, "Submit answer");
 });
