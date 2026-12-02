@@ -93,9 +93,8 @@ export function updateQuestionActions(
     note = form.ownerDocument.createElement("small");
     note.id = stopTurnNoteId;
     note.className = "genidev-question-cancel-note";
-    note.textContent = "Остановит текущий ход";
-    note.setAttribute("aria-hidden", "true");
-    cancel.button.append(note);
+    note.textContent = "Отмена остановит текущий ход агента.";
+    footer.append(note);
     cancel.button.setAttribute("aria-describedby", [describedBy, note.id].filter(Boolean).join(" "));
   }
 

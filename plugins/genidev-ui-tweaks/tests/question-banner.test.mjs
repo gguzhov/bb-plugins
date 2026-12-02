@@ -24,12 +24,14 @@ function fixture(t) {
       </div>
       <div id="${id}">
         <div data-question-form>
-          <div><fieldset><legend></legend><div><button type="button" aria-pressed="false">Вариант А</button></div></fieldset></div>
+          <div><fieldset><legend></legend><div></div><div><button type="button" aria-pressed="false">Вариант А</button></div></fieldset></div>
           <div><button type="button">Cancel</button><div><button type="button" disabled><svg></svg>Submit answer</button></div></div>
         </div>
       </div>`;
     const legend = banner.querySelector("legend");
     legend.textContent = question;
+    const expandedPrompt = legend.nextElementSibling;
+    expandedPrompt.textContent = question;
     const [main, chevron, choice, cancel, submit] = banner.querySelectorAll("button");
     const body = banner.querySelector("[data-question-form]").parentElement;
     const show = (value) => {
@@ -59,7 +61,7 @@ function fixture(t) {
       wrap.remove();
     });
     stack.append(wrap);
-    return { banner, wrap, main, chevron, legend, body, choice, cancel, submit, actions, show };
+    return { banner, wrap, main, chevron, legend, expandedPrompt, body, choice, cancel, submit, actions, show };
   };
   return { window, document, stack, mount };
 }
@@ -75,6 +77,8 @@ for (const variant of ["provider", "plugin"]) {
     const caption = row.main.querySelector(".genidev-question-prompt");
     assert.equal(caption.textContent, prompt);
     assert.equal(row.main.getAttribute("aria-labelledby"), caption.id);
+    assert.ok(row.expandedPrompt.classList.contains("genidev-question-repeat"));
+    assert.equal(row.legend.textContent, prompt);
     assert.equal(row.wrap.hasAttribute("data-lg-dock-ui"), true);
 
     caption.click();
@@ -106,10 +110,11 @@ for (const variant of ["provider", "plugin"]) {
     const dispose = installQuestionBanners(document);
     t.after(dispose);
     row.main.click();
-    const note = row.cancel.querySelector(".genidev-question-cancel-note");
-    assert.equal(row.cancel.firstChild.data, "Отменить вопрос");
+    const note = row.body.querySelector(".genidev-question-cancel-note");
+    assert.equal(row.cancel.textContent, "Отменить вопрос");
     if (variant === "provider") {
-      assert.equal(note.textContent, "Остановит текущий ход");
+      assert.equal(note.textContent, "Отмена остановит текущий ход агента.");
+      assert.equal(row.cancel.contains(note), false);
       assert.equal(row.cancel.getAttribute("aria-describedby"), note.id);
     } else {
       assert.equal(note, null);
@@ -131,9 +136,11 @@ test("активный текст обновляется, а следующий 
 
   first.main.click();
   first.legend.firstChild.data = "Следующий пункт первого вопроса?";
+  first.expandedPrompt.firstChild.data = "Следующий пункт первого вопроса?";
   await flush();
   assert.equal(first.body.hidden, false);
   assert.equal(first.main.querySelector(".genidev-question-prompt").textContent, "Следующий пункт первого вопроса?");
+  assert.ok(first.expandedPrompt.classList.contains("genidev-question-repeat"));
 
   first.choice.click();
   first.submit.click();
@@ -147,6 +154,7 @@ test("активный текст обновляется, а следующий 
   await flush();
   assert.equal(next.body.hidden, false);
   assert.equal(next.main.querySelector(".genidev-question-prompt").textContent, "Уточнение?");
+  assert.equal(next.expandedPrompt.classList.contains("genidev-question-repeat"), false);
 });
 
 test("Далее и Назад сохраняются при переключении вопросов", async (t) => {
@@ -204,6 +212,7 @@ test("несвязанные формы остаются штатными, а в
   assert.equal(question.main.hasAttribute("aria-labelledby"), false);
   assert.equal(question.wrap.hasAttribute("data-lg-dock-ui"), false);
   assert.equal(question.main.querySelector(".genidev-question-prompt"), null);
+  assert.equal(question.expandedPrompt.classList.contains("genidev-question-repeat"), false);
   assert.equal(question.body.hidden, false);
   assert.equal(question.cancel.textContent, "Cancel");
   assert.equal(question.cancel.hasAttribute("aria-describedby"), false);

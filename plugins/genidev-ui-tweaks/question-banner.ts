@@ -18,6 +18,7 @@ type QuestionRow = {
   button: HTMLButtonElement;
   label: Element;
   caption: HTMLSpanElement;
+  repeatedPrompt: Element | null;
   labelledBy: string | null;
   deckItem: Element | null;
   ownsDeckMark: boolean;
@@ -56,7 +57,7 @@ function prepareRow(
   deckItem?.classList.add("genidev-question-stack-item");
   if (ownsDeckMark) deckItem.setAttribute(DECK_UI, "");
   const row: QuestionRow = {
-    header, button, label, caption, labelledBy, deckItem, ownsDeckMark, actions: null, clicked: false, collapsing: false,
+    header, button, label, caption, repeatedPrompt: null, labelledBy, deckItem, ownsDeckMark, actions: null, clicked: false, collapsing: false,
     rememberClick: (event) => {
       if (!row.collapsing && (event.target as Element | null)?.closest(QUESTION_TOGGLE)) row.clicked = true;
     },
@@ -75,6 +76,7 @@ function restoreRow(banner: Element, row: QuestionRow): void {
   row.header.classList.remove("genidev-question-header");
   row.button.classList.remove("genidev-question-toggle");
   row.label.classList.remove("genidev-question-original-label");
+  row.repeatedPrompt?.classList.remove("genidev-question-repeat");
   row.caption.remove();
   row.deckItem?.classList.remove("genidev-question-stack-item");
   if (row.ownsDeckMark) row.deckItem?.removeAttribute(DECK_UI);
@@ -98,7 +100,7 @@ export function installQuestionBanners(doc: Document): () => void {
       const legend = banner.querySelector(QUESTION_PROMPT);
       const prompt = legend?.textContent?.trim();
       const form = legend?.closest(QUESTION_FORM);
-      if (!header || !button || !label || !prompt || !form) continue;
+      if (!header || !button || !label || !legend || !prompt || !form) continue;
       current.add(banner);
       let row = rows.get(banner);
       const clicked = row?.clicked ?? false;
@@ -117,6 +119,15 @@ export function installQuestionBanners(doc: Document): () => void {
       if (row.caption.textContent !== prompt) {
         row.caption.textContent = prompt;
         row.caption.title = prompt;
+      }
+      // BB may also render the legend's text as a plain div. Keep the
+      // semantic legend for the fieldset and show the prompt in the header.
+      const preview = legend.nextElementSibling;
+      const repeatedPrompt = preview?.matches("div") && preview.childElementCount === 0 && preview.textContent?.trim() === prompt ? preview : null;
+      if (row.repeatedPrompt !== repeatedPrompt) {
+        row.repeatedPrompt?.classList.remove("genidev-question-repeat");
+        repeatedPrompt?.classList.add("genidev-question-repeat");
+        row.repeatedPrompt = repeatedPrompt;
       }
       const stopTurnNoteId = banner.matches(PROVIDER_QUESTION) ? `${row.caption.id}-cancel` : null;
       row.actions = updateQuestionActions(form, row.actions, stopTurnNoteId);

@@ -3,6 +3,7 @@
   justify-self: stretch;
   width: 100%;
   min-width: 0;
+  border-radius: 12px;
   box-sizing: border-box;
   margin-bottom: 0;
 }
@@ -10,6 +11,7 @@
 .genidev-question-banner > .genidev-question-header {
   gap: 0;
   padding: 0;
+  border-bottom: 0;
 }
 
 .genidev-question-header > button {
@@ -23,8 +25,9 @@
 }
 
 .genidev-question-header > .genidev-question-toggle {
-  padding-block: 4px;
-  padding-inline: 12px 0;
+  min-height: 52px;
+  padding-block: 10px;
+  padding-inline: 14px 0;
 }
 
 .genidev-question-header > button + button {
@@ -32,7 +35,8 @@
   min-width: 44px;
 }
 
-.genidev-question-original-label {
+.genidev-question-original-label,
+.genidev-question-repeat {
   display: none;
 }
 
@@ -41,19 +45,43 @@
   overflow-wrap: anywhere;
   white-space: normal;
   color: var(--foreground);
-  font-size: 13px;
+  font-size: 16px;
+  font-weight: 650;
   line-height: 1.35;
   text-align: start;
 }
 
+.genidev-question-banner > :has(.genidev-question-form) {
+  padding: 4px 14px 14px;
+}
+
+.genidev-question-form :is(textarea, fieldset button[aria-pressed]) {
+  font-size: 14px;
+  line-height: 1.4;
+}
+
 .genidev-question-form fieldset button[aria-pressed] {
-  min-height: 44px;
+  min-height: 52px;
   align-items: center;
-  margin-block-end: 4px;
+  gap: 12px;
+  margin-block-end: 6px;
   border: 1px solid var(--border);
-  padding: 8px 10px;
+  border-radius: 8px;
+  padding: 10px 12px;
   color: var(--foreground);
   overflow-wrap: anywhere;
+}
+
+.genidev-question-form fieldset button[aria-pressed] > span:nth-child(2) > span:first-child {
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+.genidev-question-form fieldset button[aria-pressed] > span:nth-child(2) > span:nth-child(2) {
+  font-size: 13px;
+  line-height: 1.35;
+  white-space: normal;
 }
 
 .genidev-question-form fieldset button[aria-pressed]:hover:not(:disabled) {
@@ -62,7 +90,7 @@
 
 .genidev-question-form fieldset button[aria-pressed="true"] {
   border-color: var(--primary);
-  background: color-mix(in srgb, var(--primary) 12%, var(--surface-recessed, var(--background)));
+  background: color-mix(in srgb, var(--primary) 9%, var(--surface-recessed, var(--background)));
 }
 
 .genidev-question-form fieldset button[aria-pressed]:focus-visible,
@@ -76,7 +104,7 @@
   grid-template-columns: repeat(2, minmax(0, 1fr));
   align-items: stretch;
   gap: 8px;
-  margin-block-start: 12px;
+  margin-block-start: 10px;
 }
 
 .genidev-question-actions > div {
@@ -91,22 +119,31 @@
   width: 100%;
   min-width: 0;
   height: auto;
-  min-height: 44px;
-  padding: 6px;
+  min-height: 48px;
+  border-radius: 8px;
+  padding: 8px;
   white-space: normal;
+  overflow-wrap: anywhere;
+  font-size: 14px;
+  font-weight: 600;
   line-height: 1.25;
 }
 
 .genidev-question-actions .genidev-question-cancel {
-  flex-direction: column;
-  gap: 2px;
   border: 1px solid var(--border);
 }
 
 .genidev-question-cancel-note {
+  grid-column: 1 / -1;
   color: var(--muted-foreground);
-  font-size: 11px;
-  font-weight: normal;
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+@container (max-width: 380px) {
+  .genidev-question-actions:has(.genidev-question-back) {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 /* Liquid Glass can keep the grid and an excluded item's earlier marks hidden. */

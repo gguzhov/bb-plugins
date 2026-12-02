@@ -5,7 +5,7 @@
 - **Tidy thread header.** The header buttons share one size and even spacing, and the "Open in" app button sits at the far right.
 - **Pin icon.** The thread context pin button shows a pin and a crossed-out pin instead of the default glyph.
 - **Message navigator.** The navigator at the right edge of the chat uses theme colors and a short fade-in for its popup.
-- **Questions above the prompt.** An unanswered question starts as a full-width row. Click the text or chevron to open BB’s answer form with clear selection rows and Russian labels for Answer and Cancel Question. Cancel uses BB’s request cancellation or stops the current turn for a provider question.
+- **Questions above the prompt.** An unanswered question starts as a full-width row. Open it for a single readable heading, roomy answer choices, and clear Answer and Cancel Question buttons. For provider questions, a note below the buttons explains that canceling ends the current turn.
 - **Small fixes for other themes.** A send button with a label keeps its text, long thread titles in the sidebar end with an ellipsis before the status icon, and the top-right corner of the prompt box stays clear. These rules only apply when the matching elements are present.
 
 ## How it works
