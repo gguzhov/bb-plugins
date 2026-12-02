@@ -22,6 +22,7 @@ import {
   applyTurnEvents,
   buildCard,
   buildSnapshot,
+  summarizeProjects,
   newTracker,
   pickCandidates,
   retainDone,
@@ -186,6 +187,8 @@ export default async function plugin(bb: BbPluginApi) {
     const now = Date.now();
     const cards: SnapshotCard[] = [];
     const live = new Set<string>();
+    const activeProjects = new Set<string>();
+    let progressReliable = true;
     const { recentHours, cardLimit } = await settings.get();
     const keep = (card: SnapshotCard) => {
       live.add(card.threadId);
@@ -215,6 +218,9 @@ export default async function plugin(bb: BbPluginApi) {
       const visible = threads.filter(
         (t) => t.visibility !== "hidden" && (t.archivedAt === null || t.archivedAt === undefined),
       );
+      for (const thread of threads) {
+        if (thread.status === "active" && thread.projectId) activeProjects.add(thread.projectId);
+      }
       const candidates = pickCandidates(visible, now, recentHours, MAX_CANDIDATES);
       await Promise.all(
         candidates.map(async (thread) => {
@@ -257,11 +263,13 @@ export default async function plugin(bb: BbPluginApi) {
             checks.set(thread.id, { checkedAt: now, updatedAt: thread.updatedAt, card });
             keep(card);
           } catch (error) {
+            progressReliable = false;
             bb.log.warn(`plan read failed: ${errorName(error)}`);
           }
         }),
       );
     } catch (error) {
+      progressReliable = false;
       bb.log.warn(`snapshot build failed: ${errorName(error)}`);
     }
     cards.push(...retainDone(kept, live, now));
@@ -269,7 +277,9 @@ export default async function plugin(bb: BbPluginApi) {
     if (trackers.size > 200) trackers.clear();
     if (checks.size > 400) checks.clear();
     const decorated = await withIcons(cards, now);
-    return buildSnapshot(decorated.cards, cardLimit, now, decorated.iconUrl);
+    const snap = buildSnapshot(decorated.cards, cardLimit, now, decorated.iconUrl);
+    if (progressReliable) snap.projectProgress = summarizeProjects(cards, threadProject, activeProjects);
+    return snap;
   }
 
   async function snapshot(): Promise<Snapshot> {

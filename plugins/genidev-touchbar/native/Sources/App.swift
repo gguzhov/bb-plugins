@@ -37,6 +37,7 @@ final class AppModel: ObservableObject {
     /// The strip window is on screen (animations pause otherwise).
     @Published var visibleOnScreen = false
     var detector = EventDetector()
+    private var projectCompletionDetector = ProjectCompletionDetector()
     private var happyWork: DispatchWorkItem?
 
     var onOpen: (SnapshotCard) -> Void = { _ in }
@@ -76,7 +77,10 @@ final class AppModel: ObservableObject {
             snapshot = s
         }
         var events: [NoteEvent] = []
-        if let s = s { events = detector.feed(s.cards) }
+        if let s {
+            if let progress = s.projectProgress { events = projectCompletionDetector.feed(progress) }
+            events += detector.feed(s.cards)
+        }
         if changed { normalizeUI() }
         onCardsChanged()
         if !events.isEmpty { onEvents(events) }
@@ -160,6 +164,7 @@ final class PanelController {
     private var bannerDeadline: Date?
     private var bannerRemaining: Double = BannerMath.seconds
     private var bannerHovered = false
+    private var lastSoundedBanner: UUID?
 
     init(model: AppModel) {
         self.model = model
@@ -385,9 +390,8 @@ final class PanelController {
         guard !model.cards.isEmpty || !on else { return }
         if on {
             settleWork?.cancel()
-            if !queue.items.isEmpty {
-                model.logUI("панель раскрыта: сообщения у выреза не показываются (снято \(queue.items.count))")
-                queue.clear()
+            queue.keepCompletions()
+            if model.banner?.isProjectCompletion != true {
                 bannerWork?.cancel()
                 model.banner = nil
             }
@@ -402,6 +406,7 @@ final class PanelController {
                 model.hoveredId = nil
             }
         }
+        if model.banner == nil && queue.current != nil { showCurrent() }
         // Then fit the window, so clicks around the collapsed strip reach the menu bar.
         scheduleSettle()
         updateAnimation()
@@ -414,16 +419,13 @@ final class PanelController {
             model.logUI("событие: \(e.kind.title) · \(e.card.project) (тред \(e.card.threadId))")
             if e.kind == .done { model.triggerHappy() }
         }
-        guard Prefs.bannersOn else {
-            model.logUI("сообщения у выреза выключены в меню: не показываю")
-            return
+        let shown = events.filter { event in
+            if event.isProjectCompletion { return Prefs.bannersOn || Prefs.soundOn }
+            return Prefs.bannersOn && !model.expanded
         }
-        guard !model.expanded else {
-            model.logUI("панель раскрыта: сообщение не показываю")
-            return
-        }
+        guard !shown.isEmpty else { return }
         let wasShowing = queue.current
-        for e in events {
+        for e in shown {
             for d in queue.push(e) { model.logUI("очередь сообщений полна (\(BannerQueue.limit)): отброшено «\(d.line1)»") }
         }
         if let w = wasShowing, queue.current != w {
@@ -443,10 +445,14 @@ final class PanelController {
             }
             return
         }
-        setWindow(panel.frame.union(bannerFrame()))
+        guard !model.expanded || e.isProjectCompletion else { return }
+        if !model.expanded { setWindow(panel.frame.union(bannerFrame())) }
         withAnimation(.spring(response: 0.35, dampingFraction: 0.86)) { model.banner = e }
         model.logUI("показано сообщение «\(e.line1)» — \(e.line2) (в очереди ещё \(queue.items.count - 1))")
-        if Prefs.soundOn { Sounds.play(e.kind) }
+        if e.isProjectCompletion && Prefs.soundOn && lastSoundedBanner != e.id {
+            lastSoundedBanner = e.id
+            Sounds.play(Prefs.completionSound)
+        }
         bannerRemaining = BannerMath.seconds
         bannerHovered = false
         startBannerTimer()

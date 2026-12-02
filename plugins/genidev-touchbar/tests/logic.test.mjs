@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   applyTurnEvents, buildCard, buildSnapshot, cardState, computeWork, newTracker,
-  pickCandidates, planCounts, retainDone, sortCards, workTime,
+  pickCandidates, planCounts, retainDone, sortCards, summarizeProjects, workTime,
   cleanNote, cleanTitle, buildStages, estimateEta, truncate, ticketWorkMs, workWithin,
 } from "../lib/logic.ts";
 
@@ -69,6 +69,19 @@ test("порядок: working, waiting, error, idle, done; внутри свеж
   const snap = buildSnapshot(cards, 3, 123);
   assert.equal(snap.generatedAt, 123);
   assert.deepEqual(snap.cards.map((c) => c.threadId), ["w2", "w1", "q"]);
+});
+
+test("завершение проекта учитывает все карточки и различает идентификаторы при одинаковом названии", () => {
+  const cards = [
+    { ...card("a1", "done", 1), project: "Same", done: 2, total: 2, remaining: 0 },
+    { ...card("a2", "done", 2), project: "Same", done: 1, total: 3, remaining: 2 },
+    { ...card("b1", "done", 3), project: "Same", done: 4, total: 4, remaining: 0 },
+  ];
+  const ids = new Map([["a1", "a"], ["a2", "a"], ["b1", "b"]]);
+  assert.deepEqual(summarizeProjects(cards, ids, new Set(["b"])), [
+    { id: "a", name: "Same", done: 3, total: 5, active: false, finished: ["a1"], unfinished: ["a2"] },
+    { id: "b", name: "Same", done: 4, total: 4, active: true, finished: ["b1"], unfinished: [] },
+  ]);
 });
 
 test("итог: проекты в работе и задачи факт/план считаются до обрезки списка", () => {

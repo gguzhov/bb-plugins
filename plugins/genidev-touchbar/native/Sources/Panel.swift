@@ -231,6 +231,7 @@ enum AppMenu {
         var title: String
         var kind: Kind = .action
         var enabled = true
+        var choices: [Item] = []
         var action: () -> Void = {}
 
         static let separator = Item(title: "", kind: .separator)
@@ -259,11 +260,7 @@ enum AppMenu {
                 model.logUI("сообщения у выреза: \(Prefs.bannersOn ? "включены" : "выключены")")
                 model.objectWillChange.send()
             }),
-            Item(title: "Звук при таком сообщении", kind: .toggle(Prefs.soundOn), enabled: banners, action: {
-                Prefs.soundOn.toggle()
-                model.logUI("звук сообщений: \(Prefs.soundOn ? "включён" : "выключен")")
-                model.objectWillChange.send()
-            }),
+            Item(title: L("Звук завершения проекта", "Project completion sound"), choices: soundChoices(model)),
             Item(title: "Не закрывать значки строки меню", kind: .toggle(Prefs.keepIcons), action: {
                 Prefs.keepIcons.toggle()
                 model.logUI("не закрывать значки строки меню: \(Prefs.keepIcons ? "включено" : "выключено")")
@@ -279,6 +276,21 @@ enum AppMenu {
         ]
     }
 
+    private static func soundChoices(_ model: AppModel) -> [Item] {
+        let off = Item(title: L("Без звука", "No sound"), kind: .toggle(!Prefs.soundOn), action: {
+            Prefs.soundOn = false
+            model.objectWillChange.send()
+        })
+        return [off] + Sounds.names.map { name in
+            Item(title: name, kind: .toggle(Prefs.soundOn && Prefs.completionSound == name), action: {
+                Prefs.completionSound = name
+                Prefs.soundOn = true
+                if !model.staticRender { Sounds.play(name) }
+                model.objectWillChange.send()
+            })
+        }
+    }
+
     final class Target: NSObject {
         let fn: () -> Void
         init(_ fn: @escaping () -> Void) { self.fn = fn }
@@ -289,20 +301,27 @@ enum AppMenu {
     static func popUp(_ model: AppModel) {
         let menu = NSMenu()
         menu.autoenablesItems = false
-        for it in items(model) {
-            if it.isSeparator {
-                menu.addItem(.separator())
-                continue
-            }
-            let t = Target(it.action)
-            let mi = NSMenuItem(title: it.title, action: #selector(Target.run), keyEquivalent: "")
-            mi.target = t
-            mi.representedObject = t   // the target is weak; keep it alive
-            mi.isEnabled = it.enabled
-            if let on = it.checked { mi.state = on ? .on : .off }
-            menu.addItem(mi)
-        }
+        for item in items(model) { menu.addItem(nativeItem(item)) }
         menu.popUp(positioning: nil, at: NSEvent.mouseLocation, in: nil)
+    }
+
+    private static func nativeItem(_ item: Item) -> NSMenuItem {
+        if item.isSeparator { return .separator() }
+        let result = NSMenuItem(title: item.title, action: nil, keyEquivalent: "")
+        result.isEnabled = item.enabled
+        if !item.choices.isEmpty {
+            let submenu = NSMenu(title: item.title)
+            submenu.autoenablesItems = false
+            for choice in item.choices { submenu.addItem(nativeItem(choice)) }
+            result.submenu = submenu
+        } else {
+            let target = Target(item.action)
+            result.action = #selector(Target.run)
+            result.target = target
+            result.representedObject = target
+        }
+        if let on = item.checked { result.state = on ? .on : .off }
+        return result
     }
 }
 
@@ -766,7 +785,11 @@ struct PanelContent: View {
 
         VStack(spacing: 0) {
             HeaderBar(model: model, layout: L)
-            RobotRow(model: model, layout: L)
+            if let banner = model.banner, banner.isProjectCompletion {
+                BannerContent(model: model, event: banner, width: L.expandedWidth, height: PanelMath.robotRowH)
+            } else {
+                RobotRow(model: model, layout: L)
+            }
             if filterH > 0 { FilterBar(model: model, layout: L) }
             Group {
                 if overflow && !model.staticRender {
@@ -844,6 +867,15 @@ struct RootView: View {
                     ForEach(Array(AppMenu.items(model).enumerated()), id: \.offset) { _, it in
                         if it.isSeparator {
                             Divider()
+                        } else if !it.choices.isEmpty {
+                            Menu(it.title) {
+                                ForEach(it.choices, id: \.title) { choice in
+                                    Button(action: choice.action) {
+                                        if choice.checked == true { Label(choice.title, systemImage: "checkmark") }
+                                        else { Text(choice.title) }
+                                    }
+                                }
+                            }
                         } else if let on = it.checked {
                             Toggle(it.title, isOn: Binding(get: { on }, set: { _ in it.action() }))
                                 .disabled(!it.enabled)

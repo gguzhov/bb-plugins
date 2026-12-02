@@ -231,6 +231,16 @@ struct SnapshotSummary: Codable, Equatable {
     }
 }
 
+struct ProjectProgress: Codable, Equatable {
+    let id: String
+    let name: String
+    let done: Int
+    let total: Int
+    let active: Bool
+    let finished: [String]
+    let unfinished: [String]
+}
+
 struct Snapshot: Codable, Equatable {
     var version: Int? = nil
     var summary: SnapshotSummary? = nil
@@ -238,6 +248,7 @@ struct Snapshot: Codable, Equatable {
     var cards: [SnapshotCard]
     /// Icons plugin image route; nil from an older plugin or with the icons plugin off.
     var iconUrl: String? = nil
+    var projectProgress: [ProjectProgress]? = nil
 
     /// From the plugin when present, else counted over the cards. Fields an older
     /// plugin does not send are counted over the cards too.
@@ -256,7 +267,7 @@ struct Snapshot: Codable, Equatable {
     static func sameContent(_ a: Snapshot?, _ b: Snapshot?) -> Bool {
         switch (a, b) {
         case (nil, nil): return true
-        case let (x?, y?): return x.cards == y.cards && x.summary == y.summary && x.version == y.version && x.iconUrl == y.iconUrl
+        case let (x?, y?): return x.cards == y.cards && x.summary == y.summary && x.version == y.version && x.iconUrl == y.iconUrl && x.projectProgress == y.projectProgress
         default: return false
         }
     }

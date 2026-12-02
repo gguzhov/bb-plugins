@@ -145,6 +145,12 @@ enum Renderer {
     static func bannerEvent(_ k: EventKind, cards: [SnapshotCard]) -> NoteEvent {
         var c = cards.first(where: { $0.state == k.state }) ?? cards[0]
         c.state = k.state
+        if k == .projectDone {
+            c.title = c.project
+            c.done = max(1, c.total)
+            c.total = c.done
+            c.remaining = 0
+        }
         return NoteEvent(kind: k, card: c)
     }
 
@@ -694,6 +700,30 @@ enum SelfTest {
         check("«нужен ответ»: строка 2 — примечание плана", line.line2.hasPrefix("Нужен ответ: какие филиалы") ? "примечание" : line.line2, "примечание")
         check("«готово»: строка 2 — заголовок треда", NoteEvent(kind: .done, card: demo[5]).line2, "Кампании на декабрь")
 
+        print("Завершение проектов:")
+        func progress(_ id: String, _ name: String, _ done: Int, _ total: Int,
+                      active: Bool = false, finished: [String] = [], unfinished: [String] = []) -> ProjectProgress {
+            ProjectProgress(id: id, name: name, done: done, total: total, active: active,
+                            finished: finished, unfinished: unfinished)
+        }
+        var projects = ProjectCompletionDetector()
+        let open = progress("a", "A", 3, 5, active: true, finished: ["a1"], unfinished: ["a2"])
+        let finishedWhileActive = progress("a", "A", 5, 5, active: true, finished: ["a2", "a1"])
+        let finished = progress("a", "A", 5, 5, finished: ["a2", "a1"])
+        let otherRunning = progress("b", "B", 1, 3, active: true, unfinished: ["b1"])
+        check("история завершённого проекта при старте тиха", String(projects.feed([finished]).count), "0")
+        check("отдельный тред не завершает проект", String(projects.feed([open, otherRunning]).count), "0")
+        check("все тикеты закрыты, но ход ещё идёт", String(projects.feed([finishedWhileActive, otherRunning]).count), "0")
+        let completions = projects.feed([finished, otherRunning])
+        check("проект завершился независимо от другого", completions.map { "\($0.kind.rawValue) \($0.countText) \($0.card.threadId)" }.joined(), "project-done 5/5 a2")
+        check("повтор снимка не даёт сигнала", String(projects.feed([finished, otherRunning]).count), "0")
+        let openWithMissing = progress("c", "C", 0, 5, unfinished: ["c1", "c2"])
+        _ = projects.feed([openWithMissing])
+        check("пропавший из снимка план не считается завершённым",
+              String(projects.feed([progress("c", "C", 2, 2, finished: ["c2"])]).count), "0")
+        check("полное подтверждение закрытия двух планов даёт сигнал",
+              String(projects.feed([progress("c", "C", 5, 5, finished: ["c2", "c1"])]).count), "1")
+
         print("Очередь сообщений:")
         var bq = BannerQueue()
         var droppedAll: [String] = []
@@ -705,6 +735,15 @@ enum SelfTest {
         check("отброшено самое старое", droppedAll.joined(separator: " "), "e1")
         bq.popCurrent()
         check("после показа первого следующий — e3", bq.current?.card.threadId ?? "нет", "e3")
+
+        if let completion = completions.first {
+            _ = bq.push(completion)
+            for k in [EventKind.done, .waiting, .error, .done] {
+                _ = bq.push(NoteEvent(kind: k, card: demo[0]))
+            }
+            bq.keepCompletions()
+            check("завершение проекта остаётся в очереди при раскрытой панели", bq.current?.kind.rawValue ?? "нет", "project-done")
+        }
 
         print("Ширина сообщения:")
         for (label, lim) in [("значков нет", CGFloat?.none), ("значок справа близко", CGFloat(990))] {
@@ -728,9 +767,14 @@ enum SelfTest {
         mp.layout = mp.computeLayout()
         check("полоска всегда в спокойном режиме", mp.layout.calm ? "да" : "нет", "да")
         check("пункты меню", AppMenu.items(mp).map { $0.label }.joined(separator: " | "),
-              "Обновить данные | [x] Сообщать у выреза, когда тред закончил или ждёт ответа | [ ] Звук при таком сообщении | [ ] Не закрывать значки строки меню | --- | Выключить полоску (вернётся после перезагрузки)")
+              "Обновить данные | [x] Сообщать у выреза, когда тред закончил или ждёт ответа | Звук завершения проекта | [ ] Не закрывать значки строки меню | --- | Выключить полоску (вернётся после перезагрузки)")
         Prefs.bannersOn = false
-        check("сообщения выключены -> звук неактивен", AppMenu.items(mp)[2].label, "[ ] Звук при таком сообщении (неактивен)")
+        let soundChoices = AppMenu.items(mp)[2].choices
+        check("системные звуки можно выбрать независимо от сообщений по тредам", String(soundChoices.contains { $0.title == "Glass" }), "true")
+        soundChoices.first(where: { $0.title == "Glass" })?.action()
+        check("выбранный звук сохраняется", "\(Prefs.soundOn) \(Prefs.completionSound)", "true Glass")
+        AppMenu.items(mp)[2].choices.first?.action()
+        check("опция без звука выключает сигнал", String(Prefs.soundOn), "false")
         Prefs.bannersOn = true
         check("переключатель значков по умолчанию выключен", Prefs.keepIcons ? "включён" : "выключен", "выключен")
         AppMenu.items(mp)[3].action()

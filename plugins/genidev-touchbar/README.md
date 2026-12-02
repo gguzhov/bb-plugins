@@ -5,6 +5,7 @@ Notch Bar puts a thin black strip around the camera notch of a MacBook and shows
 - **Collapsed strip:** a small robot and a ring that fills as tasks are completed across all plans. The mascot moves while open plans have unfinished tasks and stays still when none remain.
 - **Panel on hover:** the number of remaining tasks and projects in work, plus one row per thread that has a plan: project icon, the task in work and its time, and a track of coloured blocks, one per task. Filters All / Working / Paused. Click a row to see the tasks by queue with time and executor; the arrow or "Open thread" opens the thread in bb.
 - **Messages at the notch:** when a thread finishes, fails or waits for your answer, the strip grows into a short message for a few seconds.
+- **Project completion:** when all tracked plans for a project finish and its work stops, the banner shows the mascot, the completed/planned count, confetti and a selectable macOS sound.
 - The strip hides when no thread has a plan.
 
 Plans come from the Working Thread plugin (`task-queue`): the lead agent keeps a plan of queues and tickets there, and Notch Bar counts them.

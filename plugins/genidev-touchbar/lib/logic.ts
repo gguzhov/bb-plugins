@@ -1,5 +1,5 @@
 // Pure logic of the touchbar plugin: no SDK, no I/O. Tested in tests/.
-import type { CardState, Snapshot, SnapshotCard, SnapshotStage, SnapshotSummary, TicketStatus } from "./contract.ts";
+import type { CardState, ProjectProgress, Snapshot, SnapshotCard, SnapshotStage, SnapshotSummary, TicketStatus } from "./contract.ts";
 
 export interface TurnEvent {
   type: string;
@@ -303,6 +303,25 @@ export function summarize(cards: readonly SnapshotCard[]): SnapshotSummary {
   summary.projects = projects.size;
   summary.projectsWorking = projectsWorking.size;
   return summary;
+}
+
+export function summarizeProjects(
+  cards: readonly SnapshotCard[], projectIds: ReadonlyMap<string, string | null>, activeProjects: ReadonlySet<string>,
+): ProjectProgress[] {
+  const projects = new Map<string, ProjectProgress>();
+  // Newest finished thread first, for the notification's Open action.
+  for (const card of [...cards].sort((a, b) => b.updatedAt - a.updatedAt || a.threadId.localeCompare(b.threadId))) {
+    const id = projectIds.get(card.threadId);
+    if (!id) continue;
+    const project = projects.get(id) ?? { id, name: card.project, done: 0, total: 0,
+      active: activeProjects.has(id), finished: [], unfinished: [] };
+    project.done += card.done;
+    project.total += card.total;
+    if (card.state === "done" && card.done === card.total) project.finished.push(card.threadId);
+    else project.unfinished.push(card.threadId);
+    projects.set(id, project);
+  }
+  return [...projects.values()].sort((a, b) => a.id.localeCompare(b.id));
 }
 
 export function buildSnapshot(cards: readonly SnapshotCard[], limit: number, now: number, iconUrl: string | null = null): Snapshot {

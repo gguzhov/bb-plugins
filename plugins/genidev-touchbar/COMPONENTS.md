@@ -17,6 +17,6 @@ React-компонентов в проекте нет: у плагина нет 
 | `FilterBar` | `Panel.swift` | Три фильтра на всю ширину |
 | `CardRow` | `Panel.swift` | Строка треда в панели |
 | `TicketDetails`, `TicketLine` | `Panel.swift` | Задачи по очередям в раскрытой строке |
-| `BannerContent` | `Events.swift` | Сообщение у выреза |
+| `BannerContent`, `CompletionConfetti` | `Events.swift` | Сообщение у выреза и конфетти внутри карточки завершённого проекта |
 
 Расчёты без рисования вынесены в `WingMath`, `PanelMath`, `TrackMath`, `CalmMath`, `BannerMath`, `IconKey`, `IconAnim`, `Mascot` и проверяются флагом `--selftest`. Загрузку и кеш картинок ведёт `IconStore` (`Icons.swift`).

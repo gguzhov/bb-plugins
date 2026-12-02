@@ -169,11 +169,23 @@ export interface SnapshotSummary {
   doneInWorking: number;
 }
 
+export interface ProjectProgress {
+  id: string;
+  name: string;
+  done: number;
+  total: number;
+  active: boolean;
+  finished: string[];
+  unfinished: string[];
+}
+
 export interface Snapshot {
   /** Shape version: 2 since tickets, note and etaMs were added. */
   version: 2;
   /** Totals for the calm strip. Added later than version 2 itself: the native app decodes it as optional. */
   summary: SnapshotSummary;
+  /** Project completion evidence before the display limit. Omitted on an incomplete snapshot. */
+  projectProgress?: ProjectProgress[];
   /**
    * Address of the icons plugin's image route on this machine, without query,
    * e.g. "http://127.0.0.1:38886/api/v1/plugins/genidev-project-icons/http/icon".

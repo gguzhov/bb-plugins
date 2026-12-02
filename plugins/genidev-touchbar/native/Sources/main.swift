@@ -77,7 +77,7 @@ struct Options {
             case "--ui-banner":
                 let v = next() ?? ""
                 guard let k = EventKind(rawValue: v) else {
-                    FileHandle.standardError.write("--ui-banner: ждали done|waiting|error, получили «\(v)»\n".data(using: .utf8)!)
+                    FileHandle.standardError.write("--ui-banner: ждали done|waiting|error|project-done, получили «\(v)»\n".data(using: .utf8)!)
                     exit(2)
                 }
                 o.uiBanner = k
@@ -113,7 +113,7 @@ struct Options {
                   --ui-open               открыть панель при запуске и не сворачивать, когда курсор ушёл
                                           (проверка нагрузки и вида без мыши)
                   --ui-mood <настроение>  thinking|asking|upset|happy|sleeping — лицо робота принудительно
-                  --ui-banner <событие>   done|waiting|error — для --render-png нарисовать сообщение у выреза
+                  --ui-banner <событие>   done|waiting|error|project-done — для --render-png нарисовать сообщение у выреза
                   --ui-keep-icons         переключатель «Не закрывать значки строки меню» включён (для --render-png и --print-menu)
                   --print-menu            вывести пункты меню и выйти
                   --demo-long <N>         для --render-png: второй строкой план из N задач
