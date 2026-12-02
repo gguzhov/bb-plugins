@@ -32,6 +32,8 @@ for (const [kind, interaction, method] of [["provider", provider, "resolve"], ["
     const answer = (args.resolution ?? args.value).answers.save;
     assert.deepEqual(answer.selected, []);
     assert.match(answer.freeText, /^Задай новый вопрос/);
+    assert.match(answer.freeText, /готовые ответы от моего лица/);
+    assert.match(answer.freeText, /самостоятельной фразой без заголовка и отдельного описания/);
   });
 }
 

@@ -60,8 +60,16 @@
   line-height: 1.4;
 }
 
+.genidev-question-form > div,
+.genidev-question-form fieldset {
+  min-width: 0;
+  box-sizing: border-box;
+}
+
 .genidev-question-form fieldset button[aria-pressed] {
+  width: 100%;
   min-height: 52px;
+  box-sizing: border-box;
   align-items: center;
   gap: 12px;
   margin-block-end: 6px;
@@ -69,19 +77,28 @@
   border-radius: 8px;
   padding: 10px 12px;
   color: var(--foreground);
+  font-weight: 400;
+  text-align: start;
   overflow-wrap: anywhere;
 }
 
-.genidev-question-form fieldset button[aria-pressed] > span:nth-child(2) > span:first-child {
-  font-size: 14px;
-  font-weight: 400;
-  line-height: 1.35;
+.genidev-question-form fieldset button[aria-pressed] > span:nth-child(2) {
+  display: block;
+  min-width: 0;
+  text-wrap: wrap;
 }
 
-.genidev-question-form fieldset button[aria-pressed] > span:nth-child(2) > span:nth-child(2) {
-  font-size: 13px;
-  line-height: 1.35;
+.genidev-question-form fieldset button[aria-pressed] > span:nth-child(2) > span {
+  display: inline;
+  margin: 0;
+  color: inherit;
+  font: inherit;
   white-space: normal;
+  overflow: visible;
+}
+
+.genidev-question-form fieldset button[aria-pressed] > span:nth-child(2) > span:nth-child(2)::before {
+  content: attr(data-genidev-question-separator) " ";
 }
 
 .genidev-question-form fieldset button[aria-pressed]:hover:not(:disabled) {
@@ -102,6 +119,7 @@
 .genidev-question-form .genidev-question-actions {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
+  width: 100%;
   align-items: stretch;
   gap: 8px;
   margin-block-start: 10px;
@@ -135,7 +153,7 @@
   line-height: 1.25;
 }
 
-.genidev-question-actions .genidev-question-cancel {
+.genidev-question-actions :is(.genidev-question-cancel, .genidev-question-back) {
   border-color: var(--border);
 }
 

@@ -6,6 +6,9 @@ export const QUESTION_ACTIONS = `${QUESTION_FORM} > div:last-child > button[type
 const CANCEL = { Cancel: "Новый вопрос" };
 const BACK = { Back: "Назад" };
 const FORWARD = { Next: "Далее", Submit: "Ответить", "Submit answer": "Ответить" };
+const OPTION_DESCRIPTION = "fieldset button[aria-pressed] > span:nth-child(2) > span:nth-child(2)";
+const OPTION_SEPARATOR = "data-genidev-question-separator";
+const ENDING_PUNCTUATION = /[.!?…:;,][»”"')\]]*$/u;
 
 type Action = {
   button: HTMLButtonElement;
@@ -42,6 +45,16 @@ function resetAction(action: Action | null, className: string): void {
   action.button.classList.remove(className);
 }
 
+function joinOptionDescriptions(form: Element): void {
+  for (const description of Array.from(form.querySelectorAll(OPTION_DESCRIPTION))) {
+    const answer = description.previousElementSibling?.textContent?.trim() ?? "";
+    const separator = answer && !ENDING_PUNCTUATION.test(answer) ? "." : "";
+    if (description.getAttribute(OPTION_SEPARATOR) !== separator) {
+      description.setAttribute(OPTION_SEPARATOR, separator);
+    }
+  }
+}
+
 export function restoreQuestionActions(actions: QuestionActions | null): void {
   if (!actions) return;
   resetAction(actions.cancel, "genidev-question-cancel");
@@ -52,6 +65,9 @@ export function restoreQuestionActions(actions: QuestionActions | null): void {
   actions.cancel.button.removeEventListener("click", actions.intercept, true);
   actions.cancel.button.removeAttribute("aria-busy");
   actions.error?.remove();
+  for (const description of Array.from(actions.form.querySelectorAll(OPTION_DESCRIPTION))) {
+    description.removeAttribute(OPTION_SEPARATOR);
+  }
 }
 
 /** Re-label the native controls only when both the cancel and forward actions are identified. */
@@ -79,6 +95,7 @@ export function updateQuestionActions(
   }
 
   form.classList.add("genidev-question-form");
+  joinOptionDescriptions(form);
   footer.classList.add("genidev-question-actions");
   cancel.button.classList.add("genidev-question-cancel");
   forward.button.classList.add("genidev-question-forward");

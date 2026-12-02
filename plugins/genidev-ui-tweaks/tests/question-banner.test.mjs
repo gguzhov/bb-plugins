@@ -24,7 +24,7 @@ function fixture(t) {
       </div>
       <div id="${id}">
         <div data-question-form>
-          <div><fieldset><legend></legend><div></div><div><button type="button" aria-pressed="false">Вариант А</button></div></fieldset></div>
+          <div><fieldset><legend></legend><div></div><div><button type="button" aria-pressed="false"><span></span><span><span>Вариант А</span><span>Описание существующего варианта.</span></span></button></div></fieldset></div>
           <div><button type="button">Cancel</button><div><button type="button" disabled><svg></svg>Submit answer</button></div></div>
         </div>
       </div>`;
@@ -94,10 +94,12 @@ for (const variant of ["provider", "plugin"]) {
     assert.equal(row.submit.textContent, "Ответить");
     assert.ok(row.submit.disabled);
     row.choice.click();
+    assert.deepEqual(row.actions, []);
     row.main.click();
     row.main.click();
     assert.equal(row.choice.getAttribute("aria-pressed"), "true");
     row.submit.click();
+    assert.deepEqual(row.actions, ["submit answer"]);
     await flush();
     assert.equal(document.querySelector(".genidev-question-banner"), null);
     assert.equal(row.wrap.hasAttribute("data-lg-dock-ui"), false);
@@ -124,6 +126,25 @@ for (const variant of ["provider", "plugin"]) {
     assert.deepEqual(requested, [[variant, prompt]]);
   });
 }
+
+test("описание старого варианта сохраняется, а у завершённой фразы нет второй точки", async (t) => {
+  const { document, mount } = fixture(t);
+  const row = mount("one");
+  const [label, description] = row.choice.lastElementChild.children;
+  const dispose = installQuestionBanners(document);
+  t.after(dispose);
+  assert.equal(description.textContent, "Описание существующего варианта.");
+  assert.equal(description.getAttribute("data-genidev-question-separator"), ".");
+
+  label.firstChild.data = "Сохрани в папку «Отчёты».";
+  await flush();
+  assert.equal(description.getAttribute("data-genidev-question-separator"), "");
+
+  dispose();
+  assert.equal(label.textContent, "Сохрани в папку «Отчёты».");
+  assert.equal(description.textContent, "Описание существующего варианта.");
+  assert.equal(description.hasAttribute("data-genidev-question-separator"), false);
+});
 
 test("двойное нажатие не отправляет два запроса и ошибка оставляет форму открытой", async (t) => {
   const { document, mount } = fixture(t);

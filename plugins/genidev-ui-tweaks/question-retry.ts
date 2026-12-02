@@ -11,7 +11,7 @@ type Prompt = { id: string; prompt: string; allowFreeText: boolean; required?: b
 
 export class NewQuestionError extends Error {}
 
-const askAgain = "Задай новый вопрос вместо текущего. Используй простую формулировку и предложи другие варианты, если они нужны.";
+const askAgain = "Задай новый вопрос вместо текущего. Спроси простыми словами. Предложи различные готовые ответы от моего лица, которые можно отправить как есть. Пиши каждый вариант одной самостоятельной фразой без заголовка и отдельного описания.";
 
 function pluginPrompts(data: unknown): Prompt[] {
   if (typeof data !== "object" || data === null || !("questions" in data) || !Array.isArray(data.questions)) return [];
