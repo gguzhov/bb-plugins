@@ -1,0 +1,79 @@
+.genidev-question-banner {
+  align-self: stretch;
+  justify-self: stretch;
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  margin-bottom: 0;
+}
+
+.genidev-question-banner > .genidev-question-header {
+  gap: 0;
+  padding: 0;
+}
+
+.genidev-question-header > button {
+  min-height: 44px;
+  cursor: pointer;
+}
+
+.genidev-question-header > button:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: -2px;
+}
+
+.genidev-question-header > .genidev-question-toggle {
+  padding-block: 4px;
+  padding-inline: 12px 0;
+}
+
+.genidev-question-header > button + button {
+  flex: 0 0 44px;
+  min-width: 44px;
+}
+
+.genidev-question-original-label {
+  display: none;
+}
+
+.genidev-question-prompt {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  white-space: normal;
+  color: var(--foreground);
+  font-size: 13px;
+  line-height: 1.35;
+  text-align: start;
+}
+
+/* Liquid Glass can keep the grid and an excluded item's earlier marks hidden. */
+[data-lg-dock-collapsed] > .grid[data-lg-dock-empty]:has(.genidev-question-stack-item) {
+  display: grid !important;
+}
+
+[data-lg-dock-collapsed] > .grid .contents[data-lg-dock-hidden]:has(.genidev-question-stack-item) {
+  display: contents !important;
+}
+
+[data-lg-dock-collapsed] > .grid .genidev-question-stack-item[data-lg-dock-hidden] {
+  display: block !important;
+}
+
+[data-lg-dock-collapsed] > .grid .genidev-question-banner.genidev-question-stack-item[data-lg-dock-hidden] {
+  display: flex !important;
+}
+
+/* Keep the question out of the overlapping stack, including stale deck styles. */
+[data-lg-dock-stack] > .grid:has(.genidev-question-stack-item) {
+  row-gap: 8px;
+  margin-bottom: 8px;
+}
+
+[data-lg-dock-stack] > .grid .genidev-question-stack-item[data-lg-dock-leaf] {
+  max-height: none !important;
+  margin-block: 0 !important;
+  order: 0 !important;
+  transform: none !important;
+  opacity: 1 !important;
+  box-shadow: none !important;
+}

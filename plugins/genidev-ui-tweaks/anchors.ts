@@ -2,6 +2,8 @@
 // По нему `bb genidev-ui-tweaks check` после обновления bb говорит, какая правка тихо перестала работать.
 // Модуль чистый (без React и без браузерных API, кроме переданного document), поэтому его проверяют тесты.
 
+import { QUESTION_BANNER, QUESTION_PROMPT, QUESTION_TOGGLE } from "./question-banner.ts";
+
 /** Селектор, который должен найтись в живом окне bb. */
 export interface Anchor {
   /** CSS-селектор; через запятую — достаточно любого из них. */
@@ -30,6 +32,15 @@ const THREAD_OPEN = '[data-panel-id="thread-detail-timeline-panel"]';
 const SIDEBAR = '[data-sidebar="sidebar"]';
 
 export const TWEAKS: readonly Tweak[] = [
+  {
+    id: "question-banner", title: "Вопрос над полем ввода", css: ["question-banner.css"],
+    anchors: [
+      { selector: QUESTION_BANNER, when: null, whenLabel: "в треде нет вопроса" },
+      { selector: QUESTION_PROMPT, when: QUESTION_BANNER },
+      { selector: QUESTION_TOGGLE, when: QUESTION_BANNER },
+      { selector: "[data-lg-dock-collapsed], [data-lg-dock-empty], [data-lg-dock-hidden], [data-lg-dock-stack], [data-lg-dock-leaf]", when: null, whenLabel: "колода Liquid Glass не показана" },
+    ],
+  },
   { id: "mobile-footer", title: "Мобильная строка под полем", css: ["third-party-fixes.css"], anchors: [
     { selector: '[data-follow-up-composer-footer] [aria-label^="Context window"], [data-follow-up-composer-footer] [aria-label^="Estimated context"], [data-follow-up-composer-footer] [aria-label^="Thread details"], [data-follow-up-composer-footer] [aria-label="Branch"], [data-follow-up-composer-footer] [data-promptbox-project-control], [data-follow-up-composer-footer] [data-bb-plugin="burn"]', when: null }
   ] },

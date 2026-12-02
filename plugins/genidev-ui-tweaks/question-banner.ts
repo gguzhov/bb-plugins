@@ -1,0 +1,153 @@
+const COMPOSER = '[data-promptbox-shell]:not([data-app-composer-role="secondary"])';
+const STACK = `${COMPOSER} > .grid`;
+const PLUGIN_REQUEST = '[data-testid="plugin-request-banner"][data-request-kind="ask-user-question/ask-user-question"]';
+export const QUESTION_BANNER = [
+  '[data-testid="user-question-banner"]:not([data-presentation="inline"])',
+  `${PLUGIN_REQUEST} > [data-testid="plugin-interaction-shell"]:not([data-presentation="inline"])`,
+].join(", ");
+export const QUESTION_PROMPT = "[data-question-form] fieldset legend";
+export const QUESTION_TOGGLE = "button[aria-expanded][aria-controls]";
+const DECK_UI = "data-lg-dock-ui";
+const DECK_CHANGE = "liquid-glass:composer-dock-change";
+
+type QuestionRow = {
+  header: Element;
+  button: HTMLButtonElement;
+  label: Element;
+  caption: HTMLSpanElement;
+  labelledBy: string | null;
+  deckItem: Element | null;
+  ownsDeckMark: boolean;
+  clicked: boolean;
+  collapsing: boolean;
+  rememberClick: (event: Event) => void;
+};
+
+function stackItem(banner: Element, stack: Element): Element | null {
+  const item = banner.parentElement?.matches(PLUGIN_REQUEST) ? banner.parentElement : banner;
+  let parent = item.parentElement;
+  while (parent?.classList.contains("contents")) parent = parent.parentElement;
+  return parent === stack ? item : null;
+}
+
+function prepareRow(
+  banner: Element,
+  stack: Element,
+  header: Element,
+  button: HTMLButtonElement,
+  label: Element,
+): QuestionRow {
+  const caption = banner.ownerDocument.createElement("span");
+  caption.className = "genidev-question-prompt";
+  caption.id = `${button.getAttribute("aria-controls")}-genidev-question`;
+  label.after(caption);
+  const labelledBy = button.getAttribute("aria-labelledby");
+  button.setAttribute("aria-labelledby", caption.id);
+  label.classList.add("genidev-question-original-label");
+  header.classList.add("genidev-question-header");
+  button.classList.add("genidev-question-toggle");
+  banner.classList.add("genidev-question-banner");
+  const deckItem = stackItem(banner, stack);
+  const ownsDeckMark = deckItem !== null && !deckItem.hasAttribute(DECK_UI);
+  deckItem?.classList.add("genidev-question-stack-item");
+  if (ownsDeckMark) deckItem.setAttribute(DECK_UI, "");
+  const row: QuestionRow = {
+    header, button, label, caption, labelledBy, deckItem, ownsDeckMark, clicked: false, collapsing: false,
+    rememberClick: (event) => {
+      if (!row.collapsing && (event.target as Element | null)?.closest(QUESTION_TOGGLE)) row.clicked = true;
+    },
+  };
+  header.addEventListener("click", row.rememberClick, true);
+  return row;
+}
+
+function restoreRow(banner: Element, row: QuestionRow): void {
+  row.header.removeEventListener("click", row.rememberClick, true);
+  if (row.button.getAttribute("aria-labelledby") === row.caption.id) {
+    if (row.labelledBy === null) row.button.removeAttribute("aria-labelledby");
+    else row.button.setAttribute("aria-labelledby", row.labelledBy);
+  }
+  row.header.classList.remove("genidev-question-header");
+  row.button.classList.remove("genidev-question-toggle");
+  row.label.classList.remove("genidev-question-original-label");
+  row.caption.remove();
+  row.deckItem?.classList.remove("genidev-question-stack-item");
+  if (row.ownsDeckMark) row.deckItem?.removeAttribute(DECK_UI);
+  banner.classList.remove("genidev-question-banner");
+}
+
+/** Reuse BB's disclosure and form, including its answer state and validation. */
+export function installQuestionBanners(doc: Document): () => void {
+  const win = doc.defaultView;
+  if (!win) return () => {};
+  const rows = new Map<Element, QuestionRow>();
+  const refresh = () => {
+    let updateDeck = false;
+    const current = new Set<Element>();
+    for (const banner of Array.from(doc.querySelectorAll(QUESTION_BANNER))) {
+      const stack = banner.closest(STACK);
+      if (!stack) continue;
+      const header = banner.firstElementChild;
+      const button = header?.querySelector<HTMLButtonElement>(QUESTION_TOGGLE);
+      const label = button?.querySelector("span[title]");
+      const prompt = banner.querySelector(QUESTION_PROMPT)?.textContent?.trim();
+      if (!header || !button || !label || !prompt) continue;
+      current.add(banner);
+      let row = rows.get(banner);
+      const clicked = row?.clicked ?? false;
+      if (row && (row.button !== button || row.label !== label || !button.contains(row.caption))) {
+        restoreRow(banner, row);
+        updateDeck ||= row.ownsDeckMark;
+        rows.delete(banner);
+        row = undefined;
+      }
+      if (!row) {
+        row = prepareRow(banner, stack, header, button, label);
+        row.clicked = clicked;
+        rows.set(banner, row);
+        updateDeck ||= row.ownsDeckMark;
+      }
+      if (row.caption.textContent !== prompt) {
+        row.caption.textContent = prompt;
+        row.caption.title = prompt;
+      }
+      // When one of several requests settles, BB can open the next by default.
+      // Respect any disclosure the user has already touched.
+      if (!row.clicked && button.getAttribute("aria-expanded") === "true") {
+        row.collapsing = true;
+        button.click();
+        row.collapsing = false;
+      }
+    }
+    for (const [banner, row] of rows) {
+      if (current.has(banner)) continue;
+      restoreRow(banner, row);
+      updateDeck ||= row.ownsDeckMark;
+      rows.delete(banner);
+    }
+    if (updateDeck) win.dispatchEvent(new win.Event(DECK_CHANGE));
+  };
+  const observer = new win.MutationObserver((records) => {
+    const affected = records.some((record) => {
+      const target = record.target instanceof win.Element ? record.target : record.target.parentElement;
+      if (record.type !== "childList") return target?.closest(QUESTION_BANNER) != null;
+      if (target?.closest(STACK)) return true;
+      return [...Array.from(record.addedNodes), ...Array.from(record.removedNodes)].some(
+        (node) => node instanceof win.Element && (node.matches(COMPOSER) || node.querySelector(COMPOSER)),
+      );
+    });
+    if (affected) refresh();
+  });
+  observer.observe(doc.body, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ["aria-expanded"] });
+  refresh();
+  return () => {
+    observer.disconnect();
+    let updateDeck = false;
+    for (const [banner, row] of rows) {
+      restoreRow(banner, row);
+      updateDeck ||= row.ownsDeckMark;
+    }
+    rows.clear();
+    if (updateDeck) win.dispatchEvent(new win.Event(DECK_CHANGE));
+  };
+}

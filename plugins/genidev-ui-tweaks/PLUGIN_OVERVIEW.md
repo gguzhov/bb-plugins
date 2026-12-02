@@ -5,11 +5,12 @@
 - **Tidy thread header.** The header buttons share one size and even spacing, and the "Open in" app button sits at the far right.
 - **Pin icon.** The thread context pin button shows a pin and a crossed-out pin instead of the default glyph.
 - **Message navigator.** The navigator at the right edge of the chat uses theme colors and a short fade-in for its popup.
+- **Questions above the prompt.** An unanswered question starts as a full-width row with the question text. Click the text or chevron to open BB's answer form.
 - **Small fixes for other themes.** A send button with a label keeps its text, long thread titles in the sidebar end with an ellipsis before the status icon, and the top-right corner of the prompt box stays clear. These rules only apply when the matching elements are present.
 
 ## How it works
 
-The plugin is a set of CSS rules plus one small click and key listener, loaded into the bb window. It changes no data and has no settings.
+The plugin adjusts the layout and controls in the BB window. BB still handles the answer form, its draft and submission.
 
 Because the rules target bb's own markup, a bb release can rename an element and a tweak can stop working without any error. The plugin ships a check for this:
 

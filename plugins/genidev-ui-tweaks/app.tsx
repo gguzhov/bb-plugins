@@ -12,11 +12,13 @@ import "./styles/header-collapse.css";
 import "./styles/panel-bar.css";
 import "./styles/header-touch.css";
 import "./styles/third-party-fixes.css";
+import "./styles/question-banner.css";
 import { useEffect } from "react";
 import { definePluginApp, useBbNavigate, useRealtime, useRpc, useSettings } from "@get-bb/plugin-sdk/app";
 import { installCloseOnChat } from "./close-on-chat";
 import { installThemePerformance } from "./theme-performance";
 import { installHeaderLabels } from "./header-labels";
+import { installQuestionBanners } from "./question-banner";
 import { runAnchors } from "./anchors";
 import { CHECK_CHANNEL } from "./check-protocol";
 import type { rpcContract } from "./server";
@@ -50,6 +52,7 @@ function GenidevUiTweaksStyles() {
     return () => { dispose(); if (holder[key] === dispose) delete holder[key]; };
   }, [bento, github, navigate, home]);
   useEffect(() => reduceThemeStyleWork ? installThemePerformance(document) : undefined, [reduceThemeStyleWork]);
+  useEffect(() => installQuestionBanners(document), []);
   // Самопроверка якорей: по запросу `bb genidev-ui-tweaks check` и один раз после загрузки. Без наблюдателей и опросов.
   const send = (id: string | null) => {
     rpc.call("report", { report: { id, results: runAnchors(document) } }).catch(() => {});
