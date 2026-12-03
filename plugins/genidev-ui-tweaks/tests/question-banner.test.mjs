@@ -155,9 +155,13 @@ test("Codex получает отдельную строку в колоде д�
   assert.equal(row.main.getAttribute("aria-expanded"), "false");
 
   row.main.click();
+  row.banner.firstElementChild.className = "react-header-expanded";
+  row.main.querySelector('span[title]').className = "react-label-expanded";
   row.body.querySelector("fieldset").append(row.form);
   await flush();
   assert.equal(row.main.getAttribute("aria-expanded"), "true");
+  assert.equal(row.banner.firstElementChild.getAttribute("data-genidev-question-part"), "header");
+  assert.equal(row.main.querySelector('[data-genidev-question-part="original-label"]').textContent, prompt);
   assert.equal(row.cancel.textContent, "Новый вопрос");
   assert.equal(row.submit.textContent, "Ответить");
   assert.ok(row.body.querySelector("p").classList.contains("genidev-question-attribution"));

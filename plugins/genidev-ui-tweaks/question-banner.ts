@@ -10,6 +10,7 @@ const CODEX_QUESTION = `${PLUGIN_REQUEST}[data-request-kind="${CODEX_QUESTION_RE
 export const QUESTION_BANNER = `:is(${PROVIDER_QUESTION}, ${PLUGIN_QUESTION} > [data-testid="plugin-interaction-shell"]):not([data-presentation="inline"])`;
 export const QUESTION_PROMPT = `${QUESTION_FORM} fieldset legend`;
 export const QUESTION_TOGGLE = "button[aria-expanded][aria-controls]";
+export const QUESTION_PART = "data-genidev-question-part";
 const DECK_UI = "data-lg-dock-ui";
 const DECK_CHANGE = "liquid-glass:composer-dock-change";
 
@@ -49,8 +50,9 @@ function prepareRow(
   label.after(caption);
   const labelledBy = button.getAttribute("aria-labelledby");
   button.setAttribute("aria-labelledby", caption.id);
-  label.classList.add("genidev-question-original-label");
-  header.classList.add("genidev-question-header");
+  // BB updates the header and label classes on every disclosure toggle.
+  label.setAttribute(QUESTION_PART, "original-label");
+  header.setAttribute(QUESTION_PART, "header");
   button.classList.add("genidev-question-toggle");
   banner.classList.add("genidev-question-banner");
   const deckItem = stackItem(banner, stack);
@@ -74,9 +76,9 @@ function restoreRow(banner: Element, row: QuestionRow): void {
     if (row.labelledBy === null) row.button.removeAttribute("aria-labelledby");
     else row.button.setAttribute("aria-labelledby", row.labelledBy);
   }
-  row.header.classList.remove("genidev-question-header");
+  row.header.removeAttribute(QUESTION_PART);
   row.button.classList.remove("genidev-question-toggle");
-  row.label.classList.remove("genidev-question-original-label");
+  row.label.removeAttribute(QUESTION_PART);
   row.repeatedPrompt?.classList.remove("genidev-question-repeat");
   row.attribution?.classList.remove("genidev-question-attribution");
   row.caption.remove();

@@ -8,34 +8,34 @@
   margin-bottom: 0;
 }
 
-.genidev-question-banner > .genidev-question-header {
+.genidev-question-banner > [data-genidev-question-part="header"] {
   gap: 0;
   padding: 0;
   border-bottom: 0;
 }
 
-.genidev-question-header > button {
+[data-genidev-question-part="header"] > button {
   min-height: 44px;
   cursor: pointer;
 }
 
-.genidev-question-header > button:focus-visible {
+[data-genidev-question-part="header"] > button:focus-visible {
   outline: 2px solid var(--ring);
   outline-offset: -2px;
 }
 
-.genidev-question-header > .genidev-question-toggle {
+[data-genidev-question-part="header"] > .genidev-question-toggle {
   min-height: 52px;
   padding-block: 10px;
   padding-inline: 14px 0;
 }
 
-.genidev-question-header > button + button {
+[data-genidev-question-part="header"] > button + button {
   flex: 0 0 44px;
   min-width: 44px;
 }
 
-.genidev-question-original-label,
+[data-genidev-question-part="original-label"],
 .genidev-question-repeat,
 .genidev-question-attribution {
   display: none;
