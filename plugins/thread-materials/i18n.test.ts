@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { AGENT_NAMES_EN, DICT, displayAgentName, resolveLang } from "./i18n.ts";
+import { AGENT_NAMES_EN, DICT, commitPresentation, displayAgentName, resolveLang } from "./i18n.ts";
 import { AGENT_NAMES } from "./agent-names.ts";
 
 test("language: pinned values win; auto is Russian only for a ru page or browser", () => {
@@ -18,6 +18,15 @@ test("both dictionaries have the same keys and no empty strings", () => {
  assert.deepEqual(keys(DICT.ru), keys(DICT.en));
  for (const lang of ["en", "ru"] as const) for (const [k, v] of Object.entries(DICT[lang])) if (typeof v === "string") assert.ok(v.trim(), lang + "." + k);
  assert.deepEqual(keys(DICT.ru.action), keys(DICT.en.action));
+ assert.deepEqual(keys(DICT.ru.commitType), keys(DICT.en.commitType));
+});
+
+test("published commits show a localized type, preserve scope, and keep an untyped subject", () => {
+ assert.deepEqual(commitPresentation("bug: исправить поиск", DICT.ru), { type: "Исправление", title: "исправить поиск" });
+ assert.deepEqual(commitPresentation("Фича: добавить отчёт", DICT.ru), { type: "Фича", title: "добавить отчёт" });
+ assert.deepEqual(commitPresentation("fix(stats)!: preserve the old totals", DICT.en), { type: "Fix", title: "stats · preserve the old totals" });
+ assert.deepEqual(commitPresentation("docs: обновить справку", DICT.ru), { type: "Документация", title: "обновить справку" });
+ assert.deepEqual(commitPresentation("Остров: сверить отчёт", DICT.ru), { type: "Изменение", title: "Остров: сверить отчёт" });
 });
 
 test("English text has no Cyrillic, Russian plural forms are right", () => {

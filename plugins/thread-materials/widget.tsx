@@ -7,8 +7,8 @@ import type { Material } from "./model";
 import type { GitChanges } from "./git-stats";
 import { executorDeleteAction, actionText, cardRows, elapsedMs, executorCounts, executorSummary, formatCalls, formatClock, formatDuration, formatTokens, resolveModel, stateLabel, ticketCodes, type Executor } from "./agents";
 import { explainError } from "./agent-error";
-import { displayAgentName, type Dict, type Lang } from "./i18n";
-import { chipSummary, gitChipText, placePopover, readState, toggle, visibleRows, writeState, type SectionId, type WidgetState } from "./widget-state";
+import { commitPresentation, displayAgentName, type Dict, type Lang } from "./i18n";
+import { chipSummary, placePopover, readState, toggle, visibleRows, writeState, type SectionId, type WidgetState } from "./widget-state";
 import { isImageHref, MaterialIcon, useThumbnail } from "./MaterialIcon";
 import { CARD_SCAN_EVENT } from "./card-chrome";
 
@@ -85,7 +85,19 @@ function SectionChip({ id, icon, label, text, tip, failed = false, aria, open, o
  </>;
 }
 
-export function GitCommitList({ commits, limit, t }: { commits: Extract<GitChanges, { kind: "ok" }>["recentCommits"]; limit?: number; t: Dict }) {
+export function GitCommitList({ commits, limit, t, published = false }: { commits: Extract<GitChanges, { kind: "ok" }>["recentCommits"]; limit?: number; t: Dict; published?: boolean }) {
+ if (published) {
+  if (!commits?.length) return <p className="tm-empty" role="status">{t.commitsUnavailable}</p>;
+  return <ul className="tm-published-commits" aria-label={t.recentCommits}>
+   {commits.slice(0, limit).map(commit => {
+    const { type, title } = commitPresentation(commit.subject, t);
+    return <li key={commit.hash}>
+     <div className="tm-published-meta"><code dir="ltr">{commit.hash.slice(0, 7)}</code><span>{type}</span></div>
+     <span className="tm-published-subject">{title || "–"}</span>
+    </li>;
+   })}
+  </ul>;
+ }
  return <div className="tm-git-history">
   <p className="tm-pop-h">{t.recentCommits}</p>
   {commits?.length ? <ul aria-label={t.recentCommits}>
@@ -99,17 +111,22 @@ function GitDetails({ git, t }: { git: GitState; t: Dict }) {
   const message = !git ? t.gitLoading : git.kind === "not-git" ? t.notGit : git.kind === "no-env" ? t.noEnv : git.message;
   return <p className="tm-empty" role="status">{message}</p>;
  }
- const top = git.top ?? [];
- return <>
-  <p className="tm-pop-title"><Icon name="GitBranch" aria-hidden /><span className="tm-pop-branch">{git.branch}</span></p>
-  <p className="tm-pop-muted">{gitChipText(git)} · {t.gitHint({ ...git.uncommitted, commits: git.unpushedCommits, base: git.base, baseRef: git.baseRef, truncated: git.truncated })}</p>
-  {top.length > 0 && <ul className="tm-pop-files">{top.map(file => <li key={file.path}>
-   <span className="tm-pop-path" title={file.path}>{file.path}</span>
-   {file.added === null && file.removed === null ? <span className="tm-pop-muted">{t.binary}</span> :
-    <span className="tm-git-stats"><span className="tm-git-add">+{file.added ?? 0}</span><span className="tm-git-del">−{file.removed ?? 0}</span></span>}
-  </li>)}</ul>}
-  <GitCommitList commits={git.recentCommits} limit={3} t={t} />
- </>;
+ const published = git.published;
+ if (!published) return <p className="tm-empty" role="status">{t.publishedUnavailable}</p>;
+ const counts = [
+  { value: published.added, sign: "+", label: t.publishedAdded, tone: "add" },
+  { value: published.removed, sign: "−", label: t.publishedRemoved, tone: "del" },
+ ];
+ return <div className="tm-published-git">
+  <p className="tm-published-ref"><Icon name="GitBranch" aria-hidden /><code dir="ltr">{published.ref}</code></p>
+  <p className="tm-published-lines">
+   {counts.map(({ value, sign, label, tone }) => <span key={sign} className={value === null ? "tm-git-unknown" : "tm-git-" + tone}>
+    <span className="sr-only">{label + ": " + (value ?? t.publishedCountUnavailable)}</span>
+    <span aria-hidden="true">{value === null ? "—" : sign + value}</span>
+   </span>)}
+  </p>
+  <GitCommitList commits={published.commits} limit={3} t={t} published />
+ </div>;
 }
 
 // ---------- executors ----------

@@ -6,13 +6,14 @@ import { open, lstat } from "node:fs/promises";
 import { join } from "node:path";
 
 export type GitCommit = { hash: string; subject: string };
+export type PublishedGit = { ref: string; added: number | null; removed: number | null; commits: GitCommit[] };
 export type FileCount = { path: string; added: number | null; removed: number | null };
 export type GitChanges =
- | { kind: "ok"; branch: string; base: "upstream" | "merge-base" | "head"; baseRef: string | null; added: number; removed: number; files: number; uncommitted: { added: number; removed: number; files: number }; unpushedCommits: number; truncated: boolean; elapsedMs: number; top?: FileCount[]; recentCommits?: GitCommit[] }
+ | { kind: "ok"; branch: string; base: "upstream" | "merge-base" | "head"; baseRef: string | null; added: number; removed: number; files: number; uncommitted: { added: number; removed: number; files: number }; unpushedCommits: number; truncated: boolean; elapsedMs: number; top?: FileCount[]; recentCommits?: GitCommit[]; published?: PublishedGit }
  | { kind: "not-git" }
  | { kind: "error"; message: string };
 
-export const GIT_COMMANDS = ["rev-parse", "symbolic-ref", "merge-base", "rev-list", "diff", "ls-files", "log"] as const;
+export const GIT_COMMANDS = ["rev-parse", "symbolic-ref", "merge-base", "rev-list", "diff", "ls-files", "log", "hash-object"] as const;
 export const UNTRACKED_FILE_LIMIT = 2000;
 export const UNTRACKED_BYTES_LIMIT = 1024 * 1024;
 const EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
@@ -23,9 +24,10 @@ function git(cwd: string, args: string[], deadline: number): Promise<{ ok: boole
  if (!(GIT_COMMANDS as readonly string[]).includes(args[0])) throw new Error("git " + args[0] + " is not allowed");
  const timeout = Math.max(500, deadline - Date.now());
  return new Promise(resolve => {
-  execFile("git", ["-c", "core.quotepath=off", "--no-optional-locks", ...args], { cwd, timeout, maxBuffer: 64 * 1024 * 1024, env: { ...process.env, GIT_OPTIONAL_LOCKS: "0", LC_ALL: "C" } }, (error, stdout) => {
+  const child = execFile("git", ["-c", "core.quotepath=off", "--no-optional-locks", ...args], { cwd, timeout, maxBuffer: 64 * 1024 * 1024, env: { ...process.env, GIT_OPTIONAL_LOCKS: "0", LC_ALL: "C" } }, (error, stdout) => {
    resolve({ ok: !error, out: String(stdout) });
   });
+  child.stdin?.end();
  });
 }
 
@@ -78,6 +80,54 @@ const sum = (m: Map<string, { added: number | null; removed: number | null }>) =
  return { added, removed };
 };
 
+const remoteRefPrefix = "refs/remotes/";
+const publishedRef = (ref: string) => ref.startsWith(remoteRefPrefix) && !ref.endsWith("/HEAD");
+const diffFlags = ["--no-renames", "--no-ext-diff", "--no-textconv"];
+
+async function resolveRef(root: string, ref: string, deadline: number): Promise<string> {
+ const result = await git(root, ["rev-parse", "--symbolic-full-name", "--verify", "-q", ref], deadline);
+ return result.ok ? result.out.trim() : "";
+}
+
+async function readPublished(root: string, preferred: string, deadline: number): Promise<PublishedGit | undefined> {
+ let ref = preferred;
+ if (!publishedRef(ref)) {
+  // Some clones do not have a symbolic origin/HEAD yet.
+  for (const candidate of ["refs/remotes/origin/HEAD", "refs/remotes/origin/main", "refs/remotes/origin/master"]) {
+   ref = await resolveRef(root, candidate, deadline);
+   if (publishedRef(ref)) break;
+  }
+ }
+ if (!publishedRef(ref)) return;
+
+ const log = await git(root, ["log", "--first-parent", "--no-show-signature", "--no-notes", "--encoding=UTF-8",
+  "-z", "-n", "3", "--format=%H%x00%h%x00%P%x00%s", ref, "--"], deadline);
+ const published: PublishedGit = { ref: ref.slice(remoteRefPrefix.length), added: null, removed: null, commits: [] };
+ if (!log.ok) return published;
+ const fields = log.out.split("\0");
+ const tip = fields[0];
+ let parent: string | undefined;
+ for (let i = 0; i + 3 < fields.length; i += 4) {
+  published.commits.push({ hash: fields[i + 1]!, subject: fields[i + 3]!.slice(0, 240) });
+  parent = fields[i + 2]!.split(" ")[0];
+ }
+ if (!tip || parent === undefined) return published;
+ if (!parent) {
+  // Shallow history also reports a parentless boundary. Do not count it as a new tree.
+  const shallow = await git(root, ["rev-parse", "--is-shallow-repository"], deadline);
+  if (!shallow.ok || shallow.out.trim() !== "false") return published;
+  const empty = await git(root, ["hash-object", "-t", "tree", "--stdin"], deadline);
+  if (!empty.ok || !empty.out.trim()) return published;
+  parent = empty.out.trim();
+ }
+ const diff = await git(root, ["diff", "--shortstat", ...diffFlags, parent, tip, "--"], deadline);
+ if (diff.ok) {
+  published.added = Number(diff.out.match(/(\d+) insertions?/)?.[1] ?? 0);
+  published.removed = Number(diff.out.match(/(\d+) deletions?/)?.[1] ?? 0);
+ }
+ return published;
+}
+
 export async function gitChanges(cwd: string, options: Options = {}): Promise<GitChanges> {
  const started = Date.now();
  const deadline = started + (options.timeoutMs ?? 10000);
@@ -92,24 +142,25 @@ export async function gitChanges(cwd: string, options: Options = {}): Promise<Gi
 
  // Base: the fork point with the branch on the server; without one, with origin's default branch; else HEAD.
  let base: "upstream" | "merge-base" | "head" = "head", baseRef: string | null = null, baseSha = hasHead ? head.out.trim() : EMPTY_TREE;
+ let compareRef = "";
  if (hasHead) {
-  const upstream = await git(root, ["rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{upstream}"], deadline);
-  const candidate = upstream.ok && upstream.out.trim() ? { ref: upstream.out.trim(), kind: "upstream" as const } : null;
-  const fallback = candidate ? null : await git(root, ["rev-parse", "--abbrev-ref", "--verify", "-q", "refs/remotes/origin/HEAD"], deadline);
-  const target = candidate ?? (fallback?.ok && fallback.out.trim() ? { ref: fallback.out.trim(), kind: "merge-base" as const } : null);
+  const upstream = await resolveRef(root, "@{upstream}", deadline);
+  compareRef = upstream || await resolveRef(root, "refs/remotes/origin/HEAD", deadline);
+  const target = compareRef ? { ref: compareRef, kind: upstream ? "upstream" as const : "merge-base" as const } : null;
   if (target) {
    const mb = await git(root, ["merge-base", "HEAD", target.ref], deadline);
-   if (mb.ok && mb.out.trim()) { base = target.kind; baseRef = target.ref; baseSha = mb.out.trim(); }
+   if (mb.ok && mb.out.trim()) { base = target.kind; baseRef = target.ref.replace(/^refs\/(remotes|heads)\//, ""); baseSha = mb.out.trim(); }
   }
  }
 
  // Final state of the working folder (index + work tree) against the base: a file changed in a commit and again on disk counts once.
- const [total, uncommitted, untrackedList, commits, history] = await Promise.all([
+ const [total, uncommitted, untrackedList, commits, history, published] = await Promise.all([
   git(root, ["diff", "--numstat", "-z", "--no-renames", "--no-ext-diff", "--no-textconv", baseSha], deadline),
   hasHead ? git(root, ["diff", "--numstat", "-z", "--no-renames", "--no-ext-diff", "--no-textconv", "HEAD"], deadline) : Promise.resolve({ ok: true, out: "" }),
   git(root, ["ls-files", "--others", "--exclude-standard", "-z"], deadline),
   hasHead && baseSha !== head.out.trim() ? git(root, ["rev-list", "--count", baseSha + "..HEAD"], deadline) : Promise.resolve({ ok: true, out: "0" }),
   hasHead ? git(root, ["log", "--no-show-signature", "--no-notes", "--encoding=UTF-8", "-z", "-n", "20", "--format=%h%x00%s", head.out.trim(), "--"], deadline) : Promise.resolve({ ok: true, out: "" }),
+  readPublished(root, compareRef, deadline),
  ]);
  if (!total.ok || !untrackedList.ok) return { kind: "error", message: Date.now() >= deadline ? "git did not answer in time" : "git diff failed" };
  const recentCommits: GitCommit[] = [];
@@ -133,7 +184,7 @@ export async function gitChanges(cwd: string, options: Options = {}): Promise<Gi
   added: t.added + newLines, removed: t.removed, files,
   uncommitted: { added: u.added + newLines, removed: u.removed, files: new Set([...local.keys(), ...counted]).size },
   unpushedCommits: Number(commits.out.trim()) || 0,
-  recentCommits: history.ok ? recentCommits : undefined,
+  recentCommits: history.ok ? recentCommits : undefined, published,
   truncated,
   elapsedMs: Date.now() - started,
   top: topFiles(tracked, counted.map((p, i) => [p, lines[i] ?? null] as [string, number | null])),

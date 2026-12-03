@@ -174,3 +174,50 @@ test("recent history is bounded and an unborn branch reports no commits", async 
  assert.equal(history?.[0]?.subject, "commit 21");
  assert.equal(history?.at(-1)?.subject, "commit 2");
 });
+
+test("published first-parent history and totals use only the last three remote commits", async () => {
+ const w = repo();
+ writeFileSync(join(w, "a.txt"), lines(10).replace("line 2\n", "rewritten\n") + "one\ntwo\n");
+ sh(w, "commit", "-q", "-am", "bug: Переписать строку");
+ unlinkSync(join(w, "b.txt"));
+ sh(w, "commit", "-q", "-am", "docs: Удалить старый файл");
+ writeFileSync(join(w, "c.txt"), "new\n");
+ sh(w, "add", "c.txt");
+ sh(w, "commit", "-q", "-m", "фича: Добавить файл");
+ sh(w, "push", "-q", "origin", "main");
+ sh(w, "checkout", "-q", "-b", "bb/work", "--track", "origin/main");
+ sh(w, "commit", "-q", "--allow-empty", "-m", "never published");
+ writeFileSync(join(w, "untracked.txt"), lines(20));
+ const r = await ok(w);
+ assert.equal(r.branch, "bb/work");
+ assert.deepEqual(r.published, {
+  ref: "origin/main", added: 4, removed: 6,
+  commits: [
+   { hash: sh(w, "rev-parse", "--short", "origin/main").trim(), subject: "фича: Добавить файл" },
+   { hash: sh(w, "rev-parse", "--short", "origin/main^").trim(), subject: "docs: Удалить старый файл" },
+   { hash: sh(w, "rev-parse", "--short", "origin/main^^").trim(), subject: "bug: Переписать строку" },
+  ],
+ });
+ assert.equal(r.recentCommits?.[0]?.subject, "never published");
+});
+
+test("published default works without an upstream or symbolic origin/HEAD and counts a root commit", async () => {
+ const w = repo();
+ sh(w, "checkout", "-q", "-b", "local-only");
+ const r = await ok(w);
+ assert.equal(r.published?.ref, "origin/main");
+ assert.deepEqual([r.published?.added, r.published?.removed, r.published?.commits.length], [16, 0, 1]);
+});
+
+test("a shallow published branch still has history, but its incomplete range has no totals", async () => {
+ const w = repo();
+ sh(w, "commit", "-q", "--allow-empty", "-m", "tip");
+ sh(w, "push", "-q", "origin", "main");
+ const origin = sh(w, "remote", "get-url", "origin").trim();
+ const root = mkdtempSync(join(tmpdir(), "tm-shallow-test-"));
+ roots.push(root);
+ sh(root, "clone", "-q", "--depth", "1", `file://${origin}`, "shallow");
+ const r = await ok(join(root, "shallow"));
+ assert.equal(r.published?.commits[0]?.subject, "tip");
+ assert.deepEqual([r.published?.added, r.published?.removed], [null, null]);
+});

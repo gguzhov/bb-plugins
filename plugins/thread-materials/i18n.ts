@@ -17,6 +17,33 @@ export function pluralRu(n: number, one: string, few: string, many: string): str
 }
 const pl = (lang: Lang, n: number, en: [string, string], ru: [string, string, string]) => lang === "ru" ? pluralRu(n, ...ru) : n === 1 ? en[0] : en[1];
 
+const commitTypes = {
+ bug: "fix", bugfix: "fix", fix: "fix", "баг": "fix", "исправление": "fix",
+ feat: "feature", feature: "feature", "фича": "feature",
+ ui: "ui", style: "ui", "интерфейс": "ui",
+ content: "content", "контент": "content",
+ refactor: "refactor", "рефакторинг": "refactor",
+ doc: "docs", docs: "docs", "документация": "docs",
+ chore: "chore", build: "chore", ci: "chore",
+ deploy: "deploy", release: "deploy", "выпуск": "deploy",
+ security: "security", "безопасность": "security",
+ perf: "performance", "оптимизация": "performance",
+ test: "tests", tests: "tests", "тест": "tests",
+ revert: "revert", "откат": "revert", merge: "merge", "слияние": "merge",
+} as const;
+
+/** Split a recognized commit prefix, retaining scope and preserving untyped subjects. */
+export function commitPresentation(subject: string, t: Dict): { type: string; title: string } {
+ const match = /^([\p{L}-]+)(\([^)]*\))?!?:\s*(\S.*)$/u.exec(subject.trim());
+ const prefix = match?.[1].toLowerCase();
+ if (!match || !prefix || !Object.hasOwn(commitTypes, prefix)) {
+  return { type: t.commitType.change, title: subject };
+ }
+ const type = commitTypes[prefix as keyof typeof commitTypes];
+ const scope = match[2]?.slice(1, -1).trim();
+ return { type: t.commitType[type], title: scope ? scope + " · " + match[3] : match[3] };
+}
+
 /** English names of the executors, in the same order as AGENT_NAMES in agent-names.ts (that file is shared with task-queue and stays Russian). */
 export const AGENT_NAMES_EN: readonly string[] = [
  "Neon", "Glitch", "Cipher", "Vector", "Nova", "Chrome", "Echo", "Quantum", "Pixel", "Zero", "Spark", "Byte", "Ghost", "Signal",
@@ -47,6 +74,15 @@ const en = {
  recentCommits: "Recent commits",
  noCommits: "This branch has no commits yet.",
  commitsUnavailable: "Commit history is unavailable.",
+ publishedUnavailable: "Published branch is unavailable.",
+ publishedAdded: "Added lines",
+ publishedRemoved: "Removed lines",
+ publishedCountUnavailable: "unavailable",
+ commitType: {
+  fix: "Fix", feature: "Feature", ui: "Interface", content: "Content", refactor: "Refactor",
+  docs: "Docs", chore: "Maintenance", deploy: "Release", security: "Security",
+  performance: "Performance", tests: "Tests", revert: "Revert", merge: "Merge", change: "Change",
+ },
  moreTitle: "Open the full list in the right panel",
  loading: "Loading…",
  emptyAgents: "No subagents yet.",
@@ -122,6 +158,15 @@ const ru: Dict = {
  recentCommits: "Последние коммиты",
  noCommits: "В этой ветке пока нет коммитов.",
  commitsUnavailable: "История коммитов недоступна.",
+ publishedUnavailable: "Опубликованная ветка недоступна.",
+ publishedAdded: "Добавлено строк",
+ publishedRemoved: "Удалено строк",
+ publishedCountUnavailable: "нет данных",
+ commitType: {
+  fix: "Исправление", feature: "Фича", ui: "Интерфейс", content: "Контент", refactor: "Рефакторинг",
+  docs: "Документация", chore: "Обслуживание", deploy: "Выпуск", security: "Безопасность",
+  performance: "Оптимизация", tests: "Тесты", revert: "Откат", merge: "Слияние", change: "Изменение",
+ },
  moreTitle: "Открыть весь список в правой панели",
  loading: "Загрузка…",
  emptyAgents: "Субагентов пока нет.",
