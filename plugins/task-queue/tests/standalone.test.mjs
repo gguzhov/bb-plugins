@@ -32,8 +32,8 @@ test("every other banner above the plan card goes, except an item with a child's
   assert.ok(rule, "rule present");
   assert.match(rule[0], /display: none !important/);
   const app = read("../app.tsx");
-  assert.match(app, /useDeckAside\(card, plan !== null\)/);
-  assert.match(app, /if \(needsOwnerAnswer\(item\)\) continue/);
+  assert.match(app, /useDeckAside\(card, shown, plan !== null, items, children\)/);
+  assert.match(app, /hasPlan && !needsOwnerAnswer\(item\)/);
   assert.doesNotMatch(app.slice(app.indexOf("function useDeckAside")), /composer-predictions/);
 });
 
@@ -66,13 +66,44 @@ test("an item the owner has to answer is never hidden; a plain pill is", async (
   for (const [name, html] of Object.entries(hide)) assert.equal(needsOwnerAnswer(item(html)), false, name);
 });
 
-test("bb's Child threads card goes while the plan card is up, but not while a child asks a question", () => {
-  const css = read("../app.css");
-  const rule = css.match(/\[data-app-composer\]:has\(\[data-tqueue-card\]\) section\[aria-label="Child threads"\][^{]*\{[^}]*\}/);
-  assert.ok(rule, "rule present");
-  assert.match(rule[0], /:not\(:has\(\[data-child-question-row\]\)\)/);
-  assert.match(rule[0], /display: none !important/);
-  const app = read("../app.tsx");
-  assert.match(app, /useChildCardAside\(card, plan !== null\)/);
-  assert.match(app, /CHILD_QUESTION = "\[data-child-question-row\]"/);
+test("native cards step aside only with equivalent work, and child questions stay accessible", async () => {
+  const { JSDOM } = await import("jsdom");
+  const { activeChildren, childNeedsAnswer, coversBackground, coversChildren, nativeCardKind, stackItems } = await import("../deck-aside.ts");
+  const doc = new JSDOM(`<div class="grid"><div class="contents">
+    <div aria-label="Background commands"><span>Running background command:</span><span title="Check build">Check build</span></div>
+    <div><button id="thread-prompt-banner-child-threads-toggle" aria-label="1 active child thread"></button><a href="/projects/demo/threads/thr_child">Check reports</a></div>
+  </div></div>`).window.document;
+  const [background, childCard] = stackItems(doc.querySelector(".grid"));
+  const child = { parentThreadId: "thr_parent", originKind: null, runtimeStatus: "active", hasPendingInteraction: false, isArchived: false, isHidden: false, href: "/projects/demo/threads/thr_child" };
+  assert.deepEqual(activeChildren([child, { ...child, originKind: "fork" }, { ...child, runtimeStatus: "idle" }], "thr_parent"), [child]);
+  assert.equal(nativeCardKind(background), "background");
+  assert.equal(nativeCardKind(childCard), "children");
+  assert.equal(coversBackground(background, []), false);
+  assert.equal(coversBackground(background, [{ title: "Something else", kind: "command" }]), false);
+  assert.equal(coversBackground(background, [{ title: "Check build", kind: "command" }]), true);
+  assert.equal(coversChildren(childCard, []), false);
+  assert.equal(coversChildren(childCard, [{ ...child, href: "/other" }]), false);
+  assert.equal(coversChildren(childCard, [child]), true);
+  assert.equal(coversChildren(childCard, [{ ...child, hasPendingInteraction: true }]), false);
+  childCard.querySelector("button").setAttribute("aria-label", "1 active child thread, needs input: Check reports");
+  assert.equal(childNeedsAnswer(childCard, [child]), true);
+  assert.equal(coversChildren(childCard, [child]), false);
+});
+
+test("collapsed background cards match BB's exact accessible count and kind", async () => {
+  const { JSDOM } = await import("jsdom");
+  const { coversBackground } = await import("../deck-aside.ts");
+  const doc = new JSDOM('<section><button id="thread-background-commands-card-toggle" aria-label="Running 2 background commands"></button><section aria-hidden="true"></section></section>').window.document;
+  const card = doc.querySelector("section");
+  const trigger = card.querySelector("button");
+  const items = [{ title: "First", kind: "command" }, { title: "Second", kind: "other" }];
+  assert.equal(coversBackground(card, items), true);
+  assert.equal(coversBackground(card, items.slice(0, 1)), false);
+  assert.equal(coversBackground(card, [items[0], { ...items[1], kind: "agent" }]), false);
+  trigger.setAttribute("aria-label", "Background commands: First");
+  trigger.innerHTML = '<span><span title="First">First</span></span><span><span>2</span></span>';
+  assert.equal(coversBackground(card, items), true);
+  trigger.querySelector("[title]").textContent = "Different";
+  trigger.querySelector("[title]").title = "Different";
+  assert.equal(coversBackground(card, items), false);
 });

@@ -571,6 +571,11 @@
   font-weight: 500;
 }
 
+.tqueue-other .tqueue-ticket-title {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
 /* Phones: full-height tap targets for the rows that open something. */
 @media (max-width: 767px), (pointer: coarse) {
   .tqueue-header,
@@ -622,36 +627,47 @@
   }
 }
 
-/* ── bb's own background card ───────────────────────────────────────────────
-   While this card lists the thread's background agents and commands
-   (data-tqueue-activity), bb's own "Background ..." card above the prompt box
-   goes: the same work would show twice, and Liquid Glass would draw it as a
-   pill over this card. Without the attribute (nothing read yet, or the read
-   failed) bb's card stays. app.tsx also marks it as not a card for the deck. */
-[data-app-composer]:has([data-tqueue-card][data-tqueue-activity]) section[aria-label^="Background"]:not([data-tqueue-card]):not([data-bgpeek-card]) {
-  display: none !important;
-}
-
-/* ── bb's "Active child threads" card ───────────────────────────────────────
-   Child threads that do a ticket show under it in this card, so bb's own
-   "Child threads" card above the prompt box goes while this card is up. It
-   stays while a child waits for an answer: its question row is the only way
-   to answer from the parent thread. app.tsx also marks it as not a card for
-   Liquid Glass, which would otherwise draw it as a pill. */
-[data-app-composer]:has([data-tqueue-card]) section[aria-label="Child threads"]:not(:has([data-child-question-row])) {
-  display: none !important;
-}
-
-/* ── Pills and cards above this card ─────────────────────────────────────────
-   While this card is up, every other banner of the composer stack is out: the
-   "Suggestion available" pill of Composer Predictions, tucked deck cards and
-   pills of any plugin. app.tsx puts data-tqueue-aside on each such stack item
-   (not this card, not an item with a child's question row) and marks it as not
-   a card for Liquid Glass, so no pill row or empty strip stays. The marks go
-   with this card or with the plugin. The plugins behind the banners keep
-   running: ghost text in the prompt box and Tab work as before. */
+/* Only native cards with matching rows in Working Thread go aside. */
 [data-app-composer]:has([data-tqueue-card]) [data-tqueue-aside] {
   display: none !important;
+}
+
+/* A child question stays in bb's card, including if Liquid Glass hid it earlier. */
+[data-lg-dock-collapsed] > .grid .contents[data-lg-dock-hidden]:has([data-tqueue-native-visible]) {
+  display: contents !important;
+}
+
+[data-lg-dock-collapsed] > .grid [data-tqueue-native-visible][data-lg-dock-hidden] {
+  display: block !important;
+}
+
+[data-lg-dock-stack] > .grid [data-tqueue-native-visible][data-lg-dock-leaf] {
+  max-height: none !important;
+  margin-block: 0 !important;
+  transform: none !important;
+  opacity: 1 !important;
+}
+
+.tqueue-child-item {
+  grid-column: 1 / -1;
+  min-width: 0;
+}
+
+.tqueue-card .tqueue-child-link {
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  min-height: 44px;
+  color: inherit;
+  text-decoration: none;
+}
+
+.tqueue-child-link:hover .tqueue-ticket-title {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.tqueue-child-link:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: -2px;
 }
 
 /* ── Liquid Glass deck ───────────────────────────────────────────────────────

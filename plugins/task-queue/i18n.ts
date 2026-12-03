@@ -63,6 +63,11 @@ export interface Dictionary {
   cardLabel: string;
   openPlan: (heading: string) => string;
   closePlan: (heading: string) => string;
+  openWork: string;
+  closeWork: string;
+  backgroundWork: string;
+  childThreads: string;
+  childNeedsInput: string;
   moreQueued: (n: number) => string;
   acceptancePill: (pct: number) => string;
   ticksHint: string;
@@ -131,6 +136,11 @@ const EN: Dictionary = {
   cardLabel: "Working thread",
   openPlan: (heading) => `${heading}. Open the plan`,
   closePlan: (heading) => `${heading}. Collapse the plan`,
+  openWork: "Show work",
+  closeWork: "Hide work",
+  backgroundWork: "Background work",
+  childThreads: "Child threads",
+  childNeedsInput: "Needs input",
   moreQueued: (n) => `${n} more queued`,
   acceptancePill: (pct) => `accepted ${pct}%`,
   ticksHint: "Each mark is a ticket, wider means more work: green accepted, blue in progress, yellow in review, red failed, grey queued",
@@ -203,6 +213,11 @@ const RU: Dictionary = {
   cardLabel: "Рабочий тред",
   openPlan: (heading) => `${heading}. Открыть план`,
   closePlan: (heading) => `${heading}. Свернуть план`,
+  openWork: "Показать работу",
+  closeWork: "Скрыть работу",
+  backgroundWork: "Фоновая работа",
+  childThreads: "Дочерние треды",
+  childNeedsInput: "Нужен ответ",
   moreQueued: (n) => `ещё ${n} в очереди`,
   acceptancePill: (pct) => `приёмка ${pct}%`,
   ticksHint: "Каждое деление — тикет, шире — больше работы: зелёный принят, синий в работе, жёлтый на приёмке, красный ошибка, серый в очереди",

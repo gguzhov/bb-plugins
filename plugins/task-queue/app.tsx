@@ -11,7 +11,7 @@
 // Every word comes from i18n.ts, in the language the `language` setting picks.
 import "./app.css";
 import React, { createContext, useContext, useEffect, useRef, useState } from "react";
-import { definePluginApp, useComposer, useRealtime, useRpc, useSettings } from "@get-bb/plugin-sdk/app";
+import { definePluginApp, experimental_useSidebarThreads, useComposer, useRealtime, useRpc, useSettings, type PluginSidebarThread } from "@get-bb/plugin-sdk/app";
 import type { ActivityDto, PlanDto, rpcContract } from "./server";
 import { PLAN_CHANNEL, planShown, progress, type StepStatus } from "./plan.ts";
 import { percent, planMetrics, type Metrics } from "./metrics.ts";
@@ -20,7 +20,7 @@ import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/comp
 import { ownerLabel, queueName, ticketView } from "./format.ts";
 import { stripCodes } from "./agent-names.ts";
 import { DECK_UI, rescanDeck, useDeckOptOut, usePillsMode } from "./deck-opt-out.ts";
-import { needsOwnerAnswer } from "./deck-aside.ts";
+import { activeChildren, childNeedsAnswer, coversBackground, coversChildren, nativeCardKind, needsOwnerAnswer, stackItems } from "./deck-aside.ts";
 import { epicHint, headerCurrent, linkAgents, nowDoing, planHints, unlinkedLine, spendLine, ticketHint } from "./hint.ts";
 import { agentDisplayName, duration, resolveLang, t, type Lang } from "./i18n.ts";
 
@@ -296,54 +296,39 @@ function acceptTone(share: number): "ok" | "warn" | undefined {
 
 // ── Background work, read through task-queue's `activity` RPC ─────────────
 
-const HOST_CARD = 'section[aria-label^="Background"]:not([data-bgpeek-card]):not([data-tqueue-card])';
-/** bb's "Active child threads" card; its question row is what lets the owner answer a child. */
-const CHILD_CARD = 'section[aria-label="Child threads"]';
-const CHILD_QUESTION = "[data-child-question-row]";
+const STACK = "[data-app-composer] > .grid";
 const CLOSED_MS = 5000;
 const OPEN_MS = 2000;
+const NO_ACTIVITY: ActivityDto[] = [];
 
 /**
  * The thread's background agents and commands (this plugin's `activity` RPC).
  * Read only while bb itself has a background card in this composer (hidden or
  * not), so a quiet thread costs a DOM lookup a second and no requests.
  *
- * While this card lists that work, bb's own card steps aside: app.css hides it
- * (data-tqueue-activity) and it is marked as not a card for Liquid Glass, which
- * counts every card above the composer into its deck and pill row, hidden or
- * not. If the read fails, bb's card stays, so the work is never shown nowhere.
+ * The hidden anchor is mounted even while there is no plan or activity;
+ * successful reads are scoped to the current thread.
  */
 function useActivity(threadId: string | null, root: React.RefObject<HTMLElement | null>, open: boolean): ActivityDto[] {
   const rpc = useRpc<typeof rpcContract>();
-  const [items, setItems] = useState<ActivityDto[]>([]);
+  const [read, setRead] = useState<{ threadId: string; items: ActivityDto[] } | null>(null);
   useEffect(() => {
     if (threadId === null) return;
     let cancelled = false;
     let inFlight = false;
     let lastFetch = 0;
     let had = false;
-    let listed = false;
-    let aside: Element | null = null;
-    const setAside = (host: Element | null) => {
-      if (aside === host) return;
-      aside?.removeAttribute(DECK_UI);
-      host?.setAttribute(DECK_UI, "");
-      aside = host;
-      rescanDeck();
+    const hostCard = () => {
+      const grid = root.current?.closest(STACK);
+      return grid ? stackItems(grid).find((item) => nativeCardKind(item) === "background") : undefined;
     };
     const tick = () => {
       if (document.hidden) return;
-      const composer = root.current?.closest("[data-app-composer]") ?? null;
-      if (composer === null) return;
-      const host = composer.querySelector(HOST_CARD);
-      if (host === null) {
-        if (had) setItems((previous) => (previous.length === 0 ? previous : []));
+      if (!hostCard()) {
+        if (had) setRead((previous) => (previous?.threadId === threadId ? null : previous));
         had = false;
-        listed = false;
-        setAside(null);
         return;
       }
-      setAside(listed ? host : null);
       if (inFlight || (had && Date.now() - lastFetch < (open ? OPEN_MS : CLOSED_MS))) return;
       had = true;
       inFlight = true;
@@ -352,13 +337,14 @@ function useActivity(threadId: string | null, root: React.RefObject<HTMLElement 
         .call("activity", { threadId })
         .then(
           (result) => {
-            if (cancelled) return;
-            listed = result.items.length > 0;
-            setItems((previous) => (sameItems(previous, result.items) ? previous : result.items));
-            setAside(listed && host.isConnected ? host : null);
+            if (cancelled || !hostCard()) return;
+            const items = result.available ? result.items : NO_ACTIVITY;
+            setRead((previous) => previous?.threadId === threadId && sameItems(previous.items, items)
+              ? previous
+              : { threadId, items });
           },
           () => {
-            // Keep the last list; the plan shows without agents if this keeps failing.
+            if (!cancelled) setRead((previous) => previous?.threadId === threadId ? null : previous);
           },
         )
         .finally(() => {
@@ -370,10 +356,9 @@ function useActivity(threadId: string | null, root: React.RefObject<HTMLElement 
     return () => {
       cancelled = true;
       window.clearInterval(timer);
-      setAside(null);
     };
   }, [rpc, threadId, root, open]);
-  return items;
+  return read !== null && read.threadId === threadId ? read.items : NO_ACTIVITY;
 }
 
 /** What an agent or command does now, with its time and tokens. */
@@ -789,17 +774,39 @@ function PlanBlock({ plan, now, items }: { plan: PlanDto; now: number; items: re
 }
 
 /** Background work tied to no ticket: one short row each at the bottom of the open card, opened for details. */
-function OtherWork({ items, now }: { items: readonly ActivityDto[]; now: number }) {
+function OtherWork({ items, now, standalone = false }: { items: readonly ActivityDto[]; now: number; standalone?: boolean }) {
   const lang = useLang();
   if (items.length === 0) return null;
+  const heading = standalone ? t(lang).backgroundWork : t(lang).otherWork;
   return (
-    <section className="tqueue-other" aria-label={t(lang).otherWork}>
+    <section className="tqueue-other" aria-label={heading}>
       <p className="tqueue-other-head">
-        {t(lang).otherWork} · {items.length}
+        {heading} · {items.length}
       </p>
       <ul className="tqueue-tickets">
         {items.map((item) => (
           <OtherRow key={item.id} item={item} now={now} />
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+function ChildWork({ children }: { children: readonly PluginSidebarThread[] }) {
+  const words = t(useLang());
+  if (children.length === 0) return null;
+  return (
+    <section className="tqueue-other" aria-label={words.childThreads}>
+      <p className="tqueue-other-head">{words.childThreads} · {children.length}</p>
+      <ul className="tqueue-tickets">
+        {children.map((child) => (
+          <li key={child.id} className="tqueue-child-item">
+            <a className="tqueue-ticket tqueue-child-link" href={child.href}>
+              <Icon name="MessageSquare" className="size-3 shrink-0" />
+              <span className="tqueue-ticket-title">{child.displayTitle}</span>
+              {child.hasPendingInteraction ? <Pill tone="warn">{words.childNeedsInput}</Pill> : null}
+            </a>
+          </li>
         ))}
       </ul>
     </section>
@@ -875,111 +882,66 @@ function useScrollFade(): [React.RefObject<HTMLDivElement | null>, boolean] {
   return [ref, more];
 }
 
-/**
- * bb's "Active child threads" card is hidden by app.css while this card is up
- * (the children show under their tickets). Liquid Glass counts a hidden card
- * into its deck and pill row all the same, so the card is also marked as not a
- * card. A child that asks a question gets a row in it, and then the card is
- * left alone.
- */
-function useChildCardAside(root: React.RefObject<HTMLElement | null>, on: boolean): void {
-  useEffect(() => {
-    if (!on) return;
-    let marked: Element | null = null;
-    const tick = () => {
-      const composer = root.current?.closest("[data-app-composer]") ?? null;
-      const card = composer?.querySelector(CHILD_CARD) ?? null;
-      const hide = card !== null && card.querySelector(CHILD_QUESTION) === null ? card : null;
-      if (marked === hide) return;
-      marked?.removeAttribute(DECK_UI);
-      hide?.setAttribute(DECK_UI, "");
-      marked = hide;
-      rescanDeck();
-    };
-    tick();
-    const timer = window.setInterval(tick, 500);
-    return () => {
-      window.clearInterval(timer);
-      if (marked !== null) {
-        marked.removeAttribute(DECK_UI);
-        rescanDeck();
-      }
-    };
-  }, [root, on]);
-}
-
 const ASIDE_ATTR = "data-tqueue-aside";
+const KEEP_ATTR = "data-tqueue-native-visible";
 
-/**
- * The strip of pills (or the tucked cards) above this card: every other
- * banner that sits in the composer stack, whoever draws it (Composer
- * Predictions' "Suggestion available", bb's own cards, other plugins). While
- * this card is up they go, by one rule instead of a list of plugins: each
- * stack item except this card and an item the owner has to answer (see
- * deck-aside.ts: question form, permission request, input fields) gets ASIDE_ATTR (app.css hides it) and is marked as not a card for Liquid
- * Glass, which would otherwise count the hidden item into its pill row or
- * deck. The marks are taken off when the card goes or the plugin is disabled.
- * The plugins behind the banners keep running (ghost text and Tab included).
- */
-function stackItems(grid: Element): Element[] {
-  const items: Element[] = [];
-  const visit = (element: Element) => {
-    if (element.classList.contains("contents")) for (const child of Array.from(element.children)) visit(child);
-    else items.push(element);
-  };
-  for (const child of Array.from(grid.children)) visit(child);
-  return items;
-}
-
-function useDeckAside(root: React.RefObject<HTMLElement | null>, on: boolean): void {
+/** Replace native cards only when this card has the same work. */
+function useDeckAside(
+  root: React.RefObject<HTMLElement | null>,
+  shown: boolean,
+  hasPlan: boolean,
+  items: readonly ActivityDto[],
+  children: readonly PluginSidebarThread[],
+): void {
   useEffect(() => {
-    if (!on) return;
-    const marked = new Set<Element>();
+    if (!shown) return;
+    const grid = root.current?.closest(STACK);
+    if (!grid) return;
+    const marked = new Map<Element, { attr: string; ownsDeck: boolean }>();
+    const clear = (item: Element, mark: { attr: string; ownsDeck: boolean }) => {
+      item.removeAttribute(mark.attr);
+      if (mark.ownsDeck) item.removeAttribute(DECK_UI);
+    };
     const tick = () => {
-      const composer = root.current?.closest("[data-app-composer]") ?? null;
-      const grid = composer?.querySelector(":scope > .grid") ?? null;
-      const want = new Set<Element>();
-      if (grid !== null) {
-        for (const item of stackItems(grid)) {
-          if (item.querySelector("[data-tqueue-card]") !== null || item.matches("[data-tqueue-card]")) continue;
-          if (needsOwnerAnswer(item)) continue;
-          // Already taken out of the deck by this plugin (bb's child or background card).
-          if (item.hasAttribute(DECK_UI) && !marked.has(item)) continue;
-          want.add(item);
+      const want = new Map<Element, string>();
+      for (const item of stackItems(grid)) {
+        if (item.matches("[data-tqueue-card],[data-tqueue-anchor]") || item.querySelector("[data-tqueue-card],[data-tqueue-anchor]")) continue;
+        const kind = nativeCardKind(item);
+        if (kind === "children") {
+          if (childNeedsAnswer(item, children)) want.set(item, KEEP_ATTR);
+          else if (coversChildren(item, children)) want.set(item, ASIDE_ATTR);
+        } else if (kind === "background") {
+          if (!needsOwnerAnswer(item) && coversBackground(item, items)) want.set(item, ASIDE_ATTR);
+        } else if (hasPlan && !needsOwnerAnswer(item) && (!item.hasAttribute(DECK_UI) || marked.has(item))) {
+          want.set(item, ASIDE_ATTR);
         }
       }
       let changed = false;
-      for (const item of Array.from(marked)) {
-        if (want.has(item) && item.isConnected) continue;
-        item.removeAttribute(ASIDE_ATTR);
-        item.removeAttribute(DECK_UI);
+      for (const [item, mark] of marked) {
+        if (want.get(item) === mark.attr) continue;
+        clear(item, mark);
         marked.delete(item);
         changed = true;
       }
-      for (const item of want) {
+      for (const [item, attr] of want) {
         if (marked.has(item)) continue;
-        item.setAttribute(ASIDE_ATTR, "");
-        item.setAttribute(DECK_UI, "");
-        marked.add(item);
+        const ownsDeck = !item.hasAttribute(DECK_UI);
+        if (ownsDeck) item.setAttribute(DECK_UI, "");
+        item.setAttribute(attr, "");
+        marked.set(item, { attr, ownsDeck });
         changed = true;
       }
       if (changed) rescanDeck();
     };
     tick();
-    const timer = window.setInterval(tick, 500);
-    const composer = root.current?.closest("[data-app-composer]") ?? null;
-    const observer = composer === null ? null : new MutationObserver(tick);
-    if (composer !== null) observer?.observe(composer, { childList: true, subtree: true, characterData: true });
+    const observer = new MutationObserver(tick);
+    observer.observe(grid, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ["aria-label", "title", "data-child-question-row"] });
     return () => {
-      window.clearInterval(timer);
-      observer?.disconnect();
-      for (const item of marked) {
-        item.removeAttribute(ASIDE_ATTR);
-        item.removeAttribute(DECK_UI);
-      }
+      observer.disconnect();
+      for (const [item, mark] of marked) clear(item, mark);
       if (marked.size > 0) rescanDeck();
     };
-  }, [root, on]);
+  }, [root, shown, hasPlan, items, children]);
 }
 
 function TaskQueueBanner() {
@@ -995,20 +957,24 @@ function TaskQueueBanner() {
   const now = Date.now();
   const [body, fade] = useScrollFade();
   const card = useRef<HTMLElement | null>(null);
+  const anchor = useRef<HTMLSpanElement | null>(null);
+  const sidebar = experimental_useSidebarThreads();
+  const children = React.useMemo(
+    () => sidebar.status === "ready" ? activeChildren(sidebar.threads, threadId) : [],
+    [sidebar.status, sidebar.threads, threadId],
+  );
   const plan = planShown(shownPlan, now) ? shownPlan!.plan : null;
-  const items = useActivity(plan === null ? null : threadId, card, open);
+  const items = useActivity(threadId, anchor, open);
+  const shown = plan !== null || items.length > 0 || children.length > 0;
   // Phones (liquid-glass "pills"): the card stays a full-width card above the prompt box, not a pill.
   const pillsDeck = usePillsMode();
-  useDeckOptOut(card, pillsDeck, plan !== null);
-  useChildCardAside(card, plan !== null);
-  useDeckAside(card, plan !== null);
-  useKeyboardFold(card, open && pillsDeck, setOpen);
+  useDeckOptOut(card, pillsDeck, shown);
+  useDeckAside(card, shown, plan !== null, items, children);
+  useKeyboardFold(card, shown && open && pillsDeck, setOpen);
 
-  if (plan === null) return null;
-
-  const counts = progress(plan);
-  const acceptance = planMetrics(plan, now).acceptance;
-  const hints = planHints(plan, now, lang);
+  if (threadId === null) return null;
+  const hostAnchor = <span ref={anchor} data-tqueue-anchor="" data-lg-dock-ui="" hidden />;
+  if (!shown) return hostAnchor;
   const toggle = () => {
     setOpen((value) => {
       writeOpen(!value);
@@ -1016,14 +982,17 @@ function TaskQueueBanner() {
     });
   };
 
-  const tone: Tone = plan.state === "needs_input" ? "paused" : plan.state === "error" ? "bad" : "ok";
-  const step = headerCurrent(plan, counts.current, lang);
-  const title = queueName(plan.title);
+  const tone: Tone = plan?.state === "needs_input" ? "paused" : plan?.state === "error" ? "bad" : "ok";
+  const counts = plan === null ? null : progress(plan);
+  const step = plan !== null && counts !== null ? headerCurrent(plan, counts.current, lang) : "";
+  const title = plan === null ? words.cardLabel : queueName(plan.title);
   const heading = step === "" ? title : `${title} · ${step}`;
 
   // Closed: count, acceptance, time. Open, the plan row below carries them, so the header drops them.
   const pills: React.ReactNode[] = [];
-  if (!open) {
+  if (!open && plan !== null && counts !== null) {
+    const acceptance = planMetrics(plan, now).acceptance;
+    const hints = planHints(plan, now, lang);
     pills.push(
       <Pill key="count" title={hints.count}>
         {counts.done} / {counts.total}
@@ -1041,24 +1010,25 @@ function TaskQueueBanner() {
         <LiveTime since={plan.startedAt} until={plan.state === "done" ? plan.finishedAt : null} />
       </Pill>,
     );
-  }
+  } else if (!open && plan === null) pills.push(<Pill key="activity">{items.length + children.length}</Pill>);
 
   return (
     <LangContext.Provider value={lang}>
+    {hostAnchor}
     <TooltipProvider delayDuration={300}>
-      <section ref={card} data-tqueue-card="" data-tqueue-activity={items.length > 0 ? "" : undefined} data-tqueue-open={open ? "true" : "false"} aria-label={words.cardLabel} lang={lang} className="tqueue-card">
+      <section ref={card} data-tqueue-card="" data-tqueue-open={open ? "true" : "false"} aria-label={words.cardLabel} lang={lang} className="tqueue-card">
         <button
           type="button"
           className="tqueue-header"
           aria-expanded={open}
           aria-controls="tqueue-body"
-          title={open ? words.closePlan(heading) : words.openPlan(heading)}
+          title={plan === null ? (open ? words.closeWork : words.openWork) : (open ? words.closePlan(heading) : words.openPlan(heading))}
           onClick={toggle}
         >
           <Dot tone={tone} />
           <span className="tqueue-header-title">{heading}</span>
           {pills.slice(0, 1)}
-          {open ? null : <PlanBar plan={plan} />}
+          {open || plan === null ? null : <PlanBar plan={plan} />}
           {pills.slice(1, 3)}
           <Icon name="ChevronUp" className="tqueue-chevron size-3.5 shrink-0" />
         </button>
@@ -1066,7 +1036,8 @@ function TaskQueueBanner() {
           <div className="tqueue-clip">
             <div className="tqueue-scroller" data-fade={fade ? "" : undefined}>
               <div id="tqueue-body" ref={body} className="tqueue-body">
-                <PlanBlock plan={plan} now={now} items={items} />
+                {plan === null ? <OtherWork items={items} now={now} standalone /> : <PlanBlock plan={plan} now={now} items={items} />}
+                <ChildWork children={children} />
               </div>
             </div>
           </div>
