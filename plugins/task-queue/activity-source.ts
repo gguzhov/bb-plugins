@@ -3,7 +3,7 @@
 // of its output. No SDK imports: server.ts passes the timeline reader and the
 // file reader, so tests drive it with plain functions.
 import { open } from "node:fs/promises";
-import { buildActivities, tailLines, type Activity, type Row } from "./activity.ts";
+import { buildActivities, hasAsyncAgents, tailLines, type Activity, type Row, type TaskProgress } from "./activity.ts";
 
 /** One background item as the card gets it (the output file path stays on the server). */
 export interface ActivityItem {
@@ -80,6 +80,7 @@ export interface ActivitySource {
 export function createActivitySource(options: {
   /** The thread's timeline with nested rows, `segments` segments deep. */
   timeline: (threadId: string, segments: string) => Promise<unknown>;
+  taskProgress?: (threadId: string) => Promise<readonly TaskProgress[]>;
   tail?: (path: string, lines: number) => Promise<string[]>;
   outputLines?: number;
   now?: () => number;
@@ -93,7 +94,15 @@ export function createActivitySource(options: {
   const launches = new Map<string, Launch | null>();
 
   async function activities(threadId: string, segments: string): Promise<Activity[]> {
-    return buildActivities((await options.timeline(threadId, segments)) as Row);
+    const timeline = (await options.timeline(threadId, segments)) as Row;
+    if (segments !== SEGMENTS || !options.taskProgress || !hasAsyncAgents(timeline)) return buildActivities(timeline);
+    let progress: readonly TaskProgress[] = [];
+    try {
+      progress = await options.taskProgress(threadId);
+    } catch (error) {
+      options.warn?.(`background task progress unavailable: ${String(error)}`);
+    }
+    return buildActivities(timeline, progress);
   }
 
   function remember(items: Activity[]): void {

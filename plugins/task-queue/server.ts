@@ -269,6 +269,7 @@ export default async function plugin(bb: BbPluginApi) {
 
   const activity = createActivitySource({
     timeline: (threadId, segments) => bb.sdk.threads.timeline({ threadId, includeNestedRows: "true", segmentLimit: segments }),
+    taskProgress: (threadId) => bb.sdk.threads.events.list({ threadId, types: ["item/backgroundTask/progress"], limit: "100", order: "desc" }),
     warn: (message) => bb.log.warn(message),
   });
   bb.onDispose(() => activity.clear());

@@ -5,6 +5,7 @@
 
 /** A timeline row read loosely, so new row kinds never break the card. */
 export type Row = Record<string, unknown>;
+export type TaskProgress = { data: unknown; createdAt: number };
 
 export interface Step {
   id: string;
@@ -125,6 +126,15 @@ const LAUNCHED = /running in background/i;
 const OUTPUT_PATH = /output is being written to:\s*(\S+?\.output)/i;
 /** A launch row and the background item it started are written within moments of each other. */
 const LAUNCH_WINDOW_MS = 5000;
+const ASYNC_AGENT = /^Async agent launched successfully\b/;
+
+export function hasAsyncAgents(timeline: Row): boolean {
+  let found = rows(timeline.activeBackgroundCommands).some((item) => str(item.taskType)?.includes("agent"));
+  if (!found) walk(rows(timeline.rows), (row) => {
+    if (row.workKind === "delegation" && ASYNC_AGENT.test(str(row.output) ?? "")) found = true;
+  });
+  return found;
+}
 
 /** True for a step that is real work in progress, not a thought or a message. */
 function agentDetails(delegation: Row | undefined) {
@@ -143,7 +153,7 @@ function agentDetails(delegation: Row | undefined) {
  * share no id: an agent is matched to the newest background delegation with
  * the same description, a command to the launch row written at the same time.
  */
-export function buildActivities(timeline: Row): Activity[] {
+export function buildActivities(timeline: Row, progress: readonly TaskProgress[] = []): Activity[] {
   const delegations: Row[] = [];
   const launches: Row[] = [];
   const timelineRows = rows(timeline.rows);
@@ -153,6 +163,17 @@ export function buildActivities(timeline: Row): Activity[] {
     else if (row.workKind === "command" && LAUNCHED.test(str(row.output) ?? "")) launches.push(row);
   });
   const used = new Set<Row>();
+  const taskById = new Map<string, Row>();
+  const taskByCall = new Map<string, Row>();
+  for (const event of progress) {
+    const task = rec(rec(event.data)?.item);
+    if (task === null || task.type !== "backgroundTask") continue;
+    const id = str(task.id);
+    const call = str(task.parentToolCallId);
+    const entry = { ...task, eventAt: event.createdAt };
+    if (id !== null && !taskById.has(id)) taskById.set(id, entry);
+    if (call !== null && !taskByCall.has(call)) taskByCall.set(call, entry);
+  }
 
   const activeItems: Activity[] = rows(timeline.activeBackgroundCommands).map((active, index) => {
     const presentation = rec(active.presentation);
@@ -170,9 +191,15 @@ export function buildActivities(timeline: Row): Activity[] {
     let command: string | null = null;
     let outputPath: string | null = null;
     if (kind === "agent") {
-      const match = [...delegations]
-        .reverse()
-        .find((row) => row.background === true && !used.has(row) && str(row.description) === title);
+      const callId = taskById.get(str(active.id) ?? str(active.itemId) ?? "")?.parentToolCallId;
+      const candidates = [...delegations].reverse().filter((row) =>
+        !used.has(row) && str(row.description) === title && (!active.turnId || !row.turnId || active.turnId === row.turnId));
+      const match = candidates.find((row) => callId !== undefined && row.callId === callId) ??
+        candidates.find((row) => {
+          const at = num(row.startedAt);
+          return startedAt !== null && at !== null && Math.abs(startedAt - at) <= LAUNCH_WINDOW_MS &&
+            ASYNC_AGENT.test(str(row.output) ?? "");
+        }) ?? candidates.find((row) => row.background === true);
       if (match !== undefined) {
         used.add(match);
         details = agentDetails(match);
@@ -221,13 +248,20 @@ export function buildActivities(timeline: Row): Activity[] {
     if (used.has(row)) continue;
     const id = str(row.id);
     const title = str(row.description);
-    const status = row.status === "pending" ? "active" : row.status === "completed" ? "done" :
-      row.status === "error" ? "error" : row.status === "interrupted" ? "skipped" : null;
+    const details = agentDetails(row);
+    const async = ASYNC_AGENT.test(str(row.output) ?? "");
+    const task = async ? taskByCall.get(str(row.callId) ?? "") : undefined;
+    const state = task?.status ?? row.status;
+    // A completed launch call only means the background job was queued.
+    if (async && (task?.status === "pending" || (!task && details.update === null))) continue;
+    const status = state === "pending" ? "active" : state === "completed" ? "done" :
+      state === "error" ? "error" : state === "interrupted" ? "skipped" : null;
     if (id === null || title === null || status === null || (status !== "active" && (!latestTurn || row.turnId !== latestTurn))) continue;
     recentAgents.push({
       id, title, status, kind: "agent", native: false, label: "Subagent", icon: null,
-      startedAt: num(row.startedAt) ?? num(row.createdAt), completedAt: num(row.completedAt),
-      tokens: null, toolUses: null, command: null, outputPath: null, ...agentDetails(row),
+      startedAt: num(row.startedAt) ?? num(row.createdAt),
+      completedAt: async ? num(task?.eventAt) : num(row.completedAt),
+      tokens: null, toolUses: null, command: null, outputPath: null, ...details,
     });
   }
   return [...activeItems, ...recentAgents];

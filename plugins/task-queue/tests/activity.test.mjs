@@ -105,6 +105,25 @@ test("subagent progress follows assistant messages and keeps completed tasks of 
   assert.equal(result[1].completedAt, 200);
 });
 
+test("Claude's completed launch call and live job are one task", () => {
+  const task = { type: "backgroundTask", id: "background-1", parentToolCallId: "launch-call", status: "pending" };
+  const launch = {
+    id: "delegation", callId: "launch-call", turnId: "turn", description: "Dashboard",
+    background: false, workKind: "delegation", status: "completed", completedAt: 100,
+    output: "Async agent launched successfully.",
+    childRows: [{ id: "note", kind: "conversation", role: "assistant", text: "Chart data located" }],
+  };
+  const active = { id: task.id, taskType: "local_agent", description: "Dashboard", turnId: "turn" };
+  const progress = (status, createdAt) => ({ data: { item: { ...task, status } }, createdAt });
+  const running = buildActivities({ rows: [launch], activeBackgroundCommands: [active] }, [progress("pending", 110)]);
+  assert.deepEqual(running.map(({ id, status, update }) => [id, status, update]), [
+    ["background-1", "active", "Chart data located"],
+  ]);
+  const finished = buildActivities({ rows: [launch] }, [progress("completed", 400), progress("pending", 110)]);
+  assert.deepEqual(finished.map(({ status, completedAt }) => [status, completedAt]), [["done", 400]]);
+  assert.deepEqual(buildActivities({ rows: [{ ...launch, childRows: [] }] }, [progress("pending", 110)]), []);
+});
+
 test("thoughts are flattened and long text is clipped", () => {
   assert.equal(toStep({ id: "t", kind: "system", operationKind: "reasoning", status: "completed", detail: "a\n  b" }).text, "a b");
   assert.equal(toStep({ id: "l", kind: "work", command: "y".repeat(900) }).text.length, 400);
