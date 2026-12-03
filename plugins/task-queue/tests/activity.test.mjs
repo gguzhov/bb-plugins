@@ -80,6 +80,31 @@ test("an empty or malformed timeline yields nothing", () => {
   assert.deepEqual(buildActivities({ rows: "x", activeBackgroundCommands: [null, 3] }), []);
 });
 
+test("subagent progress follows assistant messages and keeps completed tasks of the latest turn", () => {
+  const message = (id, role, text) => ({ id, kind: "conversation", role, text });
+  const delegation = (id, turnId, description, status, extra = {}) => ({
+    id, turnId, description, status, workKind: "delegation", ...extra,
+  });
+  const run = delegation("run", "current", "Dashboard data", "pending", { background: true, childRows: [
+    message("m1", "assistant", "Checking the query"),
+    message("m2", "assistant", "Found the data source"),
+    message("m3", "user", "Assignment text"),
+    { id: "thought", kind: "system", operationKind: "reasoning", detail: "Internal thought" },
+  ] });
+  const done = delegation("done", "current", "Dashboard UI", "completed", {
+    completedAt: 200, childRows: [message("d1", "assistant", "UI map ready")],
+  });
+  const old = delegation("old", "previous", "Older task", "completed");
+  const result = buildActivities({ rows: [old, run, done], activeBackgroundCommands: [
+    { id: "bg", taskType: "local_agent", description: "Dashboard data" },
+  ] });
+  assert.deepEqual(result.map(({ id, status, native, update }) => [id, status, native, update]), [
+    ["bg", "active", true, "Found the data source"],
+    ["done", "done", false, "UI map ready"],
+  ]);
+  assert.equal(result[1].completedAt, 200);
+});
+
 test("thoughts are flattened and long text is clipped", () => {
   assert.equal(toStep({ id: "t", kind: "system", operationKind: "reasoning", status: "completed", detail: "a\n  b" }).text, "a b");
   assert.equal(toStep({ id: "l", kind: "work", command: "y".repeat(900) }).text.length, 400);

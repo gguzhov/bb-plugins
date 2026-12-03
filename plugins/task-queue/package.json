@@ -1,6 +1,6 @@
 {
   "name": "bb-plugin-task-queue",
-  "version": "1.4.6",
+  "version": "1.4.7",
   "type": "module",
   "engines": {
     "bb": ">=0.50",

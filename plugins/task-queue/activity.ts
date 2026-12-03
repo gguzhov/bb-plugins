@@ -22,11 +22,15 @@ export interface Step {
 export interface Activity {
   id: string;
   kind: "agent" | "command" | "other";
+  status: "active" | "done" | "error" | "skipped";
+  native: boolean;
   /** "Running background agent" — bb's own wording for the row. */
   label: string;
   title: string;
   icon: string | null;
   startedAt: number | null;
+  completedAt: number | null;
+  update: string | null;
   tokens: number | null;
   toolUses: number | null;
   /** Steps hidden before the returned ones. */
@@ -123,8 +127,15 @@ const OUTPUT_PATH = /output is being written to:\s*(\S+?\.output)/i;
 const LAUNCH_WINDOW_MS = 5000;
 
 /** True for a step that is real work in progress, not a thought or a message. */
-function isRunningWork(row: Row): boolean {
-  return row.kind === "work" && row.status === "pending";
+function agentDetails(delegation: Row | undefined) {
+  const children = rows(delegation?.childRows);
+  const message = children.filter((row) => row.kind === "conversation" && row.role === "assistant" && str(row.text)).at(-1);
+  const text = str(message?.text);
+  return {
+    update: text === null ? null : clip(text),
+    running: children.filter((row) => row.kind === "work" && row.status === "pending")
+      .map(toStep).filter((step): step is Step => step !== null),
+  };
 }
 
 /**
@@ -135,13 +146,15 @@ function isRunningWork(row: Row): boolean {
 export function buildActivities(timeline: Row): Activity[] {
   const delegations: Row[] = [];
   const launches: Row[] = [];
-  walk(rows(timeline.rows), (row) => {
-    if (row.workKind === "delegation" && row.background === true) delegations.push(row);
+  const timelineRows = rows(timeline.rows);
+  const latestTurn = timelineRows.filter((row) => str(row.turnId) !== null).at(-1)?.turnId;
+  walk(timelineRows, (row) => {
+    if (row.workKind === "delegation") delegations.push(row);
     else if (row.workKind === "command" && LAUNCHED.test(str(row.output) ?? "")) launches.push(row);
   });
   const used = new Set<Row>();
 
-  return rows(timeline.activeBackgroundCommands).map((active, index) => {
+  const activeItems: Activity[] = rows(timeline.activeBackgroundCommands).map((active, index) => {
     const presentation = rec(active.presentation);
     const title = str(active.description) ?? str(presentation?.title) ?? "Background task";
     const taskType = str(active.taskType) ?? "";
@@ -153,19 +166,16 @@ export function buildActivities(timeline: Row): Activity[] {
     const usage = rec(active.usage);
     const startedAt = num(active.startedAt);
 
-    let running: Step[] = [];
+    let details = agentDetails(undefined);
     let command: string | null = null;
     let outputPath: string | null = null;
     if (kind === "agent") {
       const match = [...delegations]
         .reverse()
-        .find((row) => !used.has(row) && str(row.description) === title);
+        .find((row) => row.background === true && !used.has(row) && str(row.description) === title);
       if (match !== undefined) {
         used.add(match);
-        running = rows(match.childRows)
-          .filter(isRunningWork)
-          .map(toStep)
-          .filter((step): step is Step => step !== null);
+        details = agentDetails(match);
       }
     } else if (kind === "command" && startedAt !== null) {
       let best: Row | null = null;
@@ -189,19 +199,38 @@ export function buildActivities(timeline: Row): Activity[] {
     return {
       id: str(active.id) ?? str(active.itemId) ?? `item-${index}`,
       kind,
+      status: "active",
+      native: true,
       label:
         str(rec(presentation?.label)?.pending) ??
         (kind === "agent" ? "Running background agent" : "Running background command"),
       title,
       icon: str(rec(presentation?.icon)?.glyph),
       startedAt,
+      completedAt: null,
       tokens: num(usage?.totalTokens),
       toolUses: num(usage?.toolUses),
       command,
       outputPath,
-      running,
+      ...details,
     };
   });
+
+  const recentAgents: Activity[] = [];
+  for (const row of delegations) {
+    if (used.has(row)) continue;
+    const id = str(row.id);
+    const title = str(row.description);
+    const status = row.status === "pending" ? "active" : row.status === "completed" ? "done" :
+      row.status === "error" ? "error" : row.status === "interrupted" ? "skipped" : null;
+    if (id === null || title === null || status === null || (status !== "active" && (!latestTurn || row.turnId !== latestTurn))) continue;
+    recentAgents.push({
+      id, title, status, kind: "agent", native: false, label: "Subagent", icon: null,
+      startedAt: num(row.startedAt) ?? num(row.createdAt), completedAt: num(row.completedAt),
+      tokens: null, toolUses: null, command: null, outputPath: null, ...agentDetails(row),
+    });
+  }
+  return [...activeItems, ...recentAgents];
 }
 
 /** The last non-empty lines of a command's output, each cut to a printable width. */

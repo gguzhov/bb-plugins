@@ -576,6 +576,14 @@
   overflow-wrap: anywhere;
 }
 
+.tqueue-activity-preview {
+  display: block;
+  overflow: hidden;
+  color: var(--muted-foreground);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 /* Phones: full-height tap targets for the rows that open something. */
 @media (max-width: 767px), (pointer: coarse) {
   .tqueue-header,

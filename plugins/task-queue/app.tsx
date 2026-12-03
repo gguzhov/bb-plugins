@@ -303,13 +303,13 @@ const NO_ACTIVITY: ActivityDto[] = [];
 
 /**
  * The thread's background agents and commands (this plugin's `activity` RPC).
- * Read only while bb itself has a background card in this composer (hidden or
- * not), so a quiet thread costs a DOM lookup a second and no requests.
+ * Read once when entering the thread, then refresh while an agent or native
+ * background task is running. Read once more when the activity ends.
  *
  * The hidden anchor is mounted even while there is no plan or activity;
  * successful reads are scoped to the current thread.
  */
-function useActivity(threadId: string | null, root: React.RefObject<HTMLElement | null>, open: boolean): ActivityDto[] {
+function useActivity(threadId: string | null, root: React.RefObject<HTMLElement | null>, open: boolean, runningThread: boolean): ActivityDto[] {
   const rpc = useRpc<typeof rpcContract>();
   const [read, setRead] = useState<{ threadId: string; items: ActivityDto[] } | null>(null);
   useEffect(() => {
@@ -324,28 +324,23 @@ function useActivity(threadId: string | null, root: React.RefObject<HTMLElement 
     };
     const tick = () => {
       if (document.hidden) return;
-      if (!hostCard()) {
-        if (had) setRead((previous) => (previous?.threadId === threadId ? null : previous));
-        had = false;
-        return;
-      }
-      if (inFlight || (had && Date.now() - lastFetch < (open ? OPEN_MS : CLOSED_MS))) return;
-      had = true;
+      const busy = runningThread || !!hostCard();
+      if (inFlight || (lastFetch !== 0 && !had && !busy) ||
+        (had && busy && Date.now() - lastFetch < (open ? OPEN_MS : CLOSED_MS))) return;
+      had = busy;
       inFlight = true;
       lastFetch = Date.now();
       rpc
         .call("activity", { threadId })
         .then(
           (result) => {
-            if (cancelled || !hostCard()) return;
-            const items = result.available ? result.items : NO_ACTIVITY;
+            if (cancelled || !result.available) return;
+            const items = result.items;
             setRead((previous) => previous?.threadId === threadId && sameItems(previous.items, items)
               ? previous
               : { threadId, items });
           },
-          () => {
-            if (!cancelled) setRead((previous) => previous?.threadId === threadId ? null : previous);
-          },
+          () => {},
         )
         .finally(() => {
           inFlight = false;
@@ -357,7 +352,7 @@ function useActivity(threadId: string | null, root: React.RefObject<HTMLElement 
       cancelled = true;
       window.clearInterval(timer);
     };
-  }, [rpc, threadId, root, open]);
+  }, [rpc, threadId, root, open, runningThread]);
   return read !== null && read.threadId === threadId ? read.items : NO_ACTIVITY;
 }
 
@@ -365,10 +360,11 @@ function useActivity(threadId: string | null, root: React.RefObject<HTMLElement 
 function AgentDetail({ item, now, named }: { item: ActivityDto; now: number; named: boolean }) {
   const lang = useLang();
   const words = t(lang);
-  const spend = spendLine(item, now, lang);
+  const spend = spendLine(item, item.completedAt ?? now, lang);
   return (
     <div className="tqueue-agent">
       {named ? <p className="tqueue-agent-name">{item.title}</p> : null}
+      {item.update === null ? null : <p className="tqueue-agent-note">{item.update}</p>}
       {item.kind === "command" && item.command !== null ? (
         <pre className="tqueue-agent-cmd" title={item.command}>
           <span aria-hidden="true">$ </span>
@@ -385,7 +381,7 @@ function AgentDetail({ item, now, named }: { item: ActivityDto; now: number; nam
             </li>
           ))}
         </ul>
-      ) : item.kind === "agent" ? (
+      ) : item.kind === "agent" && item.status === "active" && item.update === null ? (
         <p className="tqueue-agent-note">{words.thinkingLine}</p>
       ) : null}
       {item.output.length > 0 ? <pre className="tqueue-agent-out">{item.output.join("\n")}</pre> : null}
@@ -466,14 +462,16 @@ function itemName(item: ActivityDto, lang: Lang): string {
   return item.kind === "agent" && item.name != null ? agentDisplayName(item.name, lang) : stripCodes(item.title);
 }
 
+const activityWord = { active: "running", done: "done", error: "failed", skipped: "cancelled" } as const;
+
 /** «Неон — субагент, модель Opus 5.5. Работает 12 мин. Сейчас: думает» / "Neon: subagent, Opus 5.5. Running for 12 min. Now: thinking". */
 function agentLine(item: ActivityDto, since: number, lang: Lang): string {
   return t(lang).agentLine(
     itemName(item, lang),
     item.kind === "agent" ? "agent" : "command",
     modelName(item.model),
-    duration(Date.now() - since, lang),
-    nowDoing(item, lang),
+    duration((item.completedAt ?? Date.now()) - since, lang),
+    item.update ?? (item.status === "active" ? nowDoing(item, lang) : t(lang).stepWord[activityWord[item.status]]),
     item.kind === "agent" && item.nameFromHistory === false,
   );
 }
@@ -817,13 +815,15 @@ function OtherRow({ item, now }: { item: ActivityDto; now: number }) {
   const lang = useLang();
   const [open, setOpen] = useState(false);
   const toggle = () => setOpen((value) => !value);
-  const kind = item.kind === "agent" ? t(lang).subagent : t(lang).command;
+  const words = t(lang);
+  const icon = item.status === "done" ? "Check" : item.status === "error" ? "AlertCircle" :
+    item.kind === "agent" ? "Bot" : "Terminal";
   return (
     <>
       <Hint lines={() => [agentLine(item, item.startedAt ?? Date.now(), lang)]}>
         <li
           className="tqueue-ticket"
-          data-status="active"
+          data-status={item.status}
           data-expandable=""
           data-open={open ? "" : undefined}
           tabIndex={0}
@@ -836,15 +836,18 @@ function OtherRow({ item, now }: { item: ActivityDto; now: number }) {
             }
           }}
         >
-          <Icon name={item.kind === "agent" ? "Bot" : "Terminal"} fallback="Circle" className="tqueue-ticket-icon size-3 shrink-0" />
-          <span className="tqueue-ticket-title">{itemName(item, lang)}</span>
+          <Icon name={icon} fallback="Circle" className="tqueue-ticket-icon size-3 shrink-0" />
+          <span className="tqueue-ticket-title">
+            {stripCodes(item.title)}
+            {item.update === null || open ? null : <span className="tqueue-activity-preview" title={item.update}>{item.update}</span>}
+          </span>
           <span className="tqueue-ticket-pills">
-            <Pill className="tqueue-agent-pill">
-              <span className="tqueue-agent-names">{kind}</span>
-              {item.startedAt === null ? null : (
+            <Pill className="tqueue-agent-pill" tone={item.status === "done" ? "ok" : item.status === "error" ? "bad" : undefined}>
+              <span className="tqueue-agent-names">{item.name ? `${itemName(item, lang)} · ` : ""}{words.stepWord[activityWord[item.status]]}</span>
+              {item.startedAt === null || (item.status !== "active" && item.completedAt === null) ? null : (
                 <span className="tqueue-agent-time">
                   {"\u00a0· "}
-                  <LiveTime since={item.startedAt} />
+                  <LiveTime since={item.startedAt} until={item.completedAt} />
                 </span>
               )}
             </Pill>
@@ -897,6 +900,7 @@ function useDeckAside(
     if (threadId === null) return;
     const grid = root.current?.closest(STACK);
     if (!grid) return;
+    const nativeWork = items.filter((work) => work.native);
     const marked = new Map<Element, { attr: string; ownsDeck: boolean }>();
     const clear = (item: Element, mark: { attr: string; ownsDeck: boolean }) => {
       item.removeAttribute(mark.attr);
@@ -911,7 +915,7 @@ function useDeckAside(
           if (childNeedsAnswer(item, children)) want.set(item, KEEP_ATTR);
           else if (coversChildren(item, children)) want.set(item, ASIDE_ATTR);
         } else if (kind === "background") {
-          want.set(item, !needsOwnerAnswer(item) && coversBackground(item, items) ? ASIDE_ATTR : KEEP_ATTR);
+          want.set(item, !needsOwnerAnswer(item) && coversBackground(item, nativeWork) ? ASIDE_ATTR : KEEP_ATTR);
         } else if (hasPlan && !needsOwnerAnswer(item) && (!item.hasAttribute(DECK_UI) || marked.has(item))) {
           want.set(item, ASIDE_ATTR);
         }
@@ -964,7 +968,7 @@ function TaskQueueBanner() {
     [sidebar.status, sidebar.threads, threadId],
   );
   const plan = planShown(shownPlan, now) ? shownPlan!.plan : null;
-  const items = useActivity(threadId, anchor, open);
+  const items = useActivity(threadId, anchor, open, composer?.isRunning === true);
   const shown = plan !== null || items.length > 0 || children.length > 0;
   // Phones (liquid-glass "pills"): the card stays a full-width card above the prompt box, not a pill.
   const pillsDeck = usePillsMode();
@@ -984,7 +988,8 @@ function TaskQueueBanner() {
 
   const tone: Tone = plan?.state === "needs_input" ? "paused" : plan?.state === "error" ? "bad" : "ok";
   const counts = plan === null ? null : progress(plan);
-  const step = plan !== null && counts !== null ? headerCurrent(plan, counts.current, lang) : "";
+  const active = items.find((item) => item.status === "active");
+  const step = plan !== null && counts !== null ? headerCurrent(plan, counts.current, lang) : stripCodes(active?.title ?? "");
   const title = plan === null ? words.cardLabel : queueName(plan.title);
   const heading = step === "" ? title : `${title} · ${step}`;
 
@@ -1010,7 +1015,11 @@ function TaskQueueBanner() {
         <LiveTime since={plan.startedAt} until={plan.state === "done" ? plan.finishedAt : null} />
       </Pill>,
     );
-  } else if (!open && plan === null) pills.push(<Pill key="activity">{items.length + children.length}</Pill>);
+  } else if (!open && plan === null) {
+    const finished = items.filter((item) => item.status !== "active").length;
+    const total = items.length + children.length;
+    pills.push(<Pill key="activity">{finished} / {total}</Pill>);
+  }
 
   return (
     <LangContext.Provider value={lang}>

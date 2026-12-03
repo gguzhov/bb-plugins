@@ -79,8 +79,17 @@ export function activeChildren<T extends {
 // the same title. The model tooltip has a different title and is not an item.
 export function coversBackground(card: Element, items: readonly { title: string; kind: string }[]): boolean {
   if (items.length === 0) return false;
+  const trigger = card.querySelector(BACKGROUND_TOGGLE);
+  const label = trigger?.getAttribute("aria-label") ?? "";
+  const agents = items.filter((item) => item.kind === "agent").length;
+  const type = agents === 0 ? "command" : agents === items.length ? "agent" : "activity";
+  const plural = type === "activity" ? "activities" : type + (items.length === 1 ? "" : "s");
+  const summary = `Running ${items.length} background ${plural}`;
+  // A collapsed header may name only the first job. Validate its total before comparing names.
+  if (/^Running \d+ background /.test(label) && label !== summary && !label.startsWith(`${summary}: `)) return false;
   const unmatched = items.map((item) => item.title.trim());
-  const descriptions = Array.from(card.querySelectorAll("span[title]"));
+  const body = card.querySelector("#thread-background-commands-card-body");
+  const descriptions = Array.from((body?.querySelector("span[title]") ? body : card).querySelectorAll("span[title]"));
   const names = descriptions
     .map((element) => (element.getAttribute("title") ?? "").trim())
     .filter((title, index) => title !== "" && title === descriptions[index]?.textContent?.trim());
@@ -94,12 +103,9 @@ export function coversBackground(card: Element, items: readonly { title: string;
   // BB mounts descriptions below the header only after the first opening.
   // The compact header has a count and type; the wide header also has the
   // first item's description and a final count badge.
-  const trigger = card.querySelector(BACKGROUND_TOGGLE);
-  const label = trigger?.getAttribute("aria-label") ?? "";
-  const agents = items.filter((item) => item.kind === "agent").length;
-  const type = agents === 0 ? "command" : agents === items.length ? "agent" : "activity";
-  const plural = type === "activity" ? "activities" : type + (items.length === 1 ? "" : "s");
-  if (label === `Running ${items.length} background ${plural}`) return true;
+  if (label === summary) return true;
+  // BB 0.51 includes the first description in the wide header's accessible name.
+  if (label.startsWith(`${summary}: `)) return items.some((item) => item.title.trim() === label.slice(summary.length + 2).trim());
   const group = type === "activity" ? "activity" : type + "s";
   return names.length === 1 && label.startsWith(`Background ${group}: `) &&
     trigger?.lastElementChild?.textContent?.trim() === String(items.length);

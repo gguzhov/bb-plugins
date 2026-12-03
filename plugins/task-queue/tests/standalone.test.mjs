@@ -33,7 +33,7 @@ test("every other banner above the plan card goes, except an item with a child's
   assert.match(rule[0], /display: none !important/);
   const app = read("../app.tsx");
   assert.match(app, /useDeckAside\(anchor, threadId, plan !== null, items, children\)/);
-  assert.match(app, /coversBackground\(item, items\) \? ASIDE_ATTR : KEEP_ATTR/);
+  assert.match(app, /coversBackground\(item, nativeWork\) \? ASIDE_ATTR : KEEP_ATTR/);
   assert.match(app, /hasPlan && !needsOwnerAnswer\(item\)/);
   assert.doesNotMatch(app.slice(app.indexOf("function useDeckAside")), /composer-predictions/);
 });
@@ -107,4 +107,21 @@ test("collapsed background cards match BB's exact accessible count and kind", as
   trigger.querySelector("[title]").textContent = "Different";
   trigger.querySelector("[title]").title = "Different";
   assert.equal(coversBackground(card, items), false);
+});
+
+test("BB 0.51's wide agent header is covered once its count and description match", async () => {
+  const { JSDOM } = await import("jsdom");
+  const { coversBackground } = await import("../deck-aside.ts");
+  const { document } = new JSDOM(`<section aria-label="Background agents">
+    <button id="thread-background-commands-card-toggle" aria-label="Running 2 background agents: Dashboard data">
+      <span title="Dashboard data">Dashboard data</span>
+    </button>
+  </section>`).window;
+  const card = document.querySelector("section");
+  const agents = [{ title: "Dashboard data", kind: "agent" }, { title: "Dashboard UI", kind: "agent" }];
+  assert.equal(coversBackground(card, agents), true);
+  assert.equal(coversBackground(card, agents.slice(0, 1)), false);
+  assert.equal(coversBackground(card, [{ ...agents[0], title: "Unrelated" }, agents[1]]), false);
+  card.insertAdjacentHTML("beforeend", '<div id="thread-background-commands-card-body"><span title="Dashboard data">Dashboard data</span><span title="Dashboard UI">Dashboard UI</span></div>');
+  assert.equal(coversBackground(card, agents), true);
 });

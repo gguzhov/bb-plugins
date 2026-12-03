@@ -9,10 +9,14 @@ import { buildActivities, tailLines, type Activity, type Row } from "./activity.
 export interface ActivityItem {
   id: string;
   kind: "agent" | "command" | "other";
+  status: Activity["status"];
+  native: boolean;
   label: string;
   title: string;
   icon: string | null;
   startedAt: number | null;
+  completedAt: number | null;
+  update: string | null;
   tokens: number | null;
   toolUses: number | null;
   command: string | null;
