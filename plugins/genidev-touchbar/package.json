@@ -1,14 +1,14 @@
 {
   "name": "bb-plugin-genidev-touchbar",
-  "version": "0.2.3",
+  "version": "0.2.4",
   "type": "module",
   "engines": {
-    "bb": ">=0.50",
-    "bbPluginSdk": ">=0.6.157"
+    "bb": ">=0.51",
+    "bbPluginSdk": ">=0.6.216"
   },
   "bb": {
     "name": "Notch Bar",
-    "description": "A strip around the MacBook camera notch that shows your bb agents’ overall task progress as a ring. Hover to see exact counts, each thread's plan, a task track and thread icons. Needs a MacBook with a notch and a small companion app that the plugin installs.",
+    "description": "Notch Bar near the MacBook camera, launched and stopped by BB. Hover to see projects, tasks and progress.",
     "branding": {
       "icon": "ChartPie"
     },
@@ -18,7 +18,7 @@
     "zod": "^4.6.5"
   },
   "devDependencies": {
-    "@get-bb/plugin-sdk": "0.6.157",
+    "@get-bb/plugin-sdk": "0.6.216",
     "@types/better-sqlite3": "^7.6.13",
     "@types/node": "^22.0.0",
     "@types/react": "^19.3.0",

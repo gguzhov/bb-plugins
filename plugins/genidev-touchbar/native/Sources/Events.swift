@@ -4,7 +4,7 @@ import SwiftUI
 /// Settings kept between launches. Test runs (demo, file, dry-run, render, selftest)
 /// use a separate suite, so they never change the installed copy's settings.
 enum Prefs {
-    nonisolated(unsafe) static var store: UserDefaults = .standard
+    nonisolated(unsafe) static var store: UserDefaults = UserDefaults(suiteName: "app.gguzhov.bb-touchbar") ?? .standard
     static let testSuite = "app.gguzhov.bb-touchbar.test"
 
     static func useTestStore() {

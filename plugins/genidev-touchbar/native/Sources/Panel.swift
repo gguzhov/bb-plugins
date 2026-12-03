@@ -250,6 +250,7 @@ enum AppMenu {
 
     static func items(_ model: AppModel) -> [Item] {
         let banners = Prefs.bannersOn
+        let managed = ProcessInfo.processInfo.environment["BB_NOTCH_BAR_MANAGED"] == "1"
         return [
             Item(title: "Обновить данные", action: {
                 model.logUI("меню: обновить данные")
@@ -268,7 +269,16 @@ enum AppMenu {
                 model.objectWillChange.send()
             }),
             .separator,
-            Item(title: "Выключить полоску (вернётся после перезагрузки)", action: {
+            Item(title: managed ? L("Выключить Notch Bar", "Turn off Notch Bar") : "Выключить полоску (вернётся после перезагрузки)", action: {
+                if managed {
+                    DispatchQueue.global().async {
+                        guard let path = BBLocator.locate().path else { return }
+                        let result = Shell.run(path, ["plugin", "config", PluginId.current, "set", "nativeEnabled", "false"],
+                                               env: Shell.bbEnv(bbPath: path), timeout: 10)
+                        if result?.status != 0 { Log.write("не удалось выключить Notch Bar в настройках BB") }
+                    }
+                    return
+                }
                 Log.write("меню: полоска выключена до перезагрузки")
                 Log.flush()
                 NSApp.terminate(nil)

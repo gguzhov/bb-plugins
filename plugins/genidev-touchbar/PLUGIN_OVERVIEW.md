@@ -12,16 +12,15 @@ The plugin reads each recent thread's plan from the Working Thread plugin (`task
 
 ```sh
 bb plugin install genidev-touchbar
-bb genidev-touchbar install-app --run   # builds and installs the app (about a minute)
-bb genidev-touchbar status              # installed? running? when it last read the summary
+bb genidev-touchbar status              # helper process and last snapshot
 bb genidev-touchbar snapshot            # the same summary as text
 ```
 
-`install-app` without `--run` prints the exact script command for your plugin copy. The app goes to `~/Applications/BBTouchbar.app` and starts at login through a LaunchAgent; `bb genidev-touchbar uninstall-app --run` removes it.
+Enable **Notch Bar** in BB. BB builds and starts the macOS helper automatically in the logged-in desktop session.
 
 ## Requirements
 
-- bb 0.50 or later, macOS 13 or later, a MacBook with a camera notch. Without a notch the strip shows as a pill at the top centre.
+- bb 0.51 or later, macOS 13 or later, a MacBook with a camera notch. Without a notch the strip shows as a pill at the top centre.
 - Xcode Command Line Tools: the app is built on your Mac from source.
 - The Working Thread plugin (`task-queue`) for plans.
 - Optional: the Project Icons plugin (`genidev-project-icons`) for thread and executor pictures; otherwise rows show letter badges.
@@ -29,4 +28,4 @@ bb genidev-touchbar snapshot            # the same summary as text
 
 ## First step
 
-Install both parts, then ask a lead agent to plan a task with `bb task-queue plan`. The strip appears as soon as a thread has a plan.
+Enable the plugin, then ask a lead agent to plan a task with `bb task-queue plan`. The strip appears as soon as a thread has a plan.

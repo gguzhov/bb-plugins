@@ -11,7 +11,7 @@ flowchart LR
     TQ -->|RPC plan| P
     SDK --> P
   end
-  P -->|"GET /snapshot\nтокен в заголовке, только 127.0.0.1"| APP["BBTouchbar.app\nполоска у выреза"]
+  P -->|"GET /snapshot\nтокен в заголовке, только 127.0.0.1"| APP["Помощник BB\nполоска у выреза"]
   APP -->|"bb genidev-touchbar endpoint\nbb plugin token genidev-touchbar"| CLI["команда bb"]
   APP -->|"bb thread open <id>"| CLI
   CLI --> bb
@@ -53,16 +53,7 @@ flowchart LR
 
 Настройки приложения (сообщения, звук) лежат в `UserDefaults` с идентификатором `app.gguzhov.bb-touchbar`.
 
-Файлы на машине после установки:
-
-| Что | Где |
-|---|---|
-| Приложение | `~/Applications/BBTouchbar.app` |
-| Запуск при входе | `~/Library/LaunchAgents/app.gguzhov.bb-touchbar.plist` |
-| Путь к `bb` | `~/Library/Application Support/bb-touchbar/config.json`, права 600 |
-| Свой талисман (по желанию) | `~/Library/Application Support/bb-touchbar/mascot/*.png`; `uninstall.sh` его не трогает, удаляет только с `--purge` |
-| Сборка из копии только для чтения | временная папка `$TMPDIR/bb-touchbar-build.*`, удаляется после установки |
-| Лог | `~/Library/Logs/bb-touchbar.log` |
+BB управляет процессом через сервис `notch-bar` и настройку `nativeEnabled`. Бинарник хранится в каталоге файлов плагина BB. Сервис останавливает его при выгрузке плагина и ждёт первого запроса сводки при запуске. Пользовательские настройки звука и талисмана читаются из существующего профиля.
 
 ## Безопасность
 
@@ -80,10 +71,9 @@ TypeScript, `@get-bb/plugin-sdk` 0.6, zod. Swift 6, AppKit, SwiftUI. Сторо�
 
 ```
 npm run typecheck && npm test && npm run build
-bb plugin reload genidev-touchbar   # плагин
-native/install.sh                   # приложение: пересборка и перезапуск
+bb plugin reload genidev-touchbar   # плагин и управляемый процесс
 ```
 
-Откат: `git checkout <hash>` и те же две команды. Полное удаление: `native/uninstall.sh` и `bb plugin remove genidev-touchbar`.
+Откат: установить предыдущую версию плагина. Удаление плагина останавливает управляемый процесс.
 
-Публикация в каталог bb идёт снимком в открытый репозиторий `gguzhov/bb-plugins` (`plugins/genidev-touchbar`, тег `genidev-touchbar/v<версия>`) по `RELEASING.md` той копии. Скрипт выпуска ищет исходники в папке `bb-plugin-genidev-touchbar`, поэтому ему передаётся `--source-dir` с копией под этим именем. Пользователь каталога ставит плагин `bb plugin install genidev-touchbar`, затем приложение: `bb genidev-touchbar install-app --run`.
+Публикация в каталог bb идёт снимком в открытый репозиторий `gguzhov/bb-plugins` (`plugins/genidev-touchbar`, тег `genidev-touchbar/v<версия>`) по `RELEASING.md` той копии. Скрипт выпуска ищет исходники в папке `bb-plugin-genidev-touchbar`, поэтому ему передаётся `--source-dir` с копией под этим именем. Пользователь каталога ставит плагин `bb plugin install genidev-touchbar`.

@@ -236,6 +236,7 @@ final class BBClient {
         guard let url = url, let token = token else { return }
         busy = true
         var req = URLRequest(url: url)
+        req.setValue("BBTouchbar/helper", forHTTPHeaderField: "User-Agent")
         req.setValue(token, forHTTPHeaderField: "x-bb-plugin-token")
         req.setValue("application/json", forHTTPHeaderField: "accept")
         session.dataTask(with: req) { data, resp, err in

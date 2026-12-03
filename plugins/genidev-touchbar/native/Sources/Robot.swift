@@ -244,6 +244,8 @@ enum Mascot {
         if let d = overrideDir { return d }
         let fm = FileManager.default
         if fm.fileExists(atPath: (userDir as NSString).appendingPathComponent("idle.png")) { return userDir }
+        if let assets = ProcessInfo.processInfo.environment["BB_NOTCH_BAR_MASCOT"],
+           fm.fileExists(atPath: (assets as NSString).appendingPathComponent("idle.png")) { return assets }
         return Bundle.main.resourceURL?.appendingPathComponent("mascot").path
     }()
 

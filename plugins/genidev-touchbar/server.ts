@@ -5,17 +5,8 @@ import { PluginCliError, cliCommand, defineCli, type BbPluginApi } from "@get-bb
 import { z } from "zod";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import {
-  SCRIPT_ABOUT,
-  appStatus,
-  formatStatus,
-  isAppAgent,
-  pluginRoot,
-  runScript,
-  scriptCommand,
-  scriptPath,
-  type AppScript,
-} from "./lib/app.ts";
+import { pluginRoot } from "./lib/app.ts";
+import { runNativeBar } from "./lib/native-service.ts";
 import type { Snapshot, SnapshotCard } from "./lib/contract.ts";
 import { FRAME_ORDER, assignThreadIcons, decorateCard, iconLabel, type LibraryEntry, type Pin } from "./lib/icons.ts";
 import {
@@ -66,6 +57,12 @@ const IDLE_RECHECK_MS = 30_000;
 
 export default async function plugin(bb: BbPluginApi) {
   const settings = bb.settings.define({
+    nativeEnabled: {
+      type: "boolean",
+      label: "Показывать Notch Bar",
+      description: "BB запускает панель возле выреза экрана на этом Mac.",
+      default: true,
+    },
     recentHours: {
       type: "number",
       label: "Recent threads, hours",
@@ -298,13 +295,14 @@ export default async function plugin(bb: BbPluginApi) {
   }
 
   /** Last time the notch app read the snapshot: `status` reports it instead of guessing. */
-  let lastPollAt: number | null = null;
+  let lastHelperPollAt: number | null = null;
   bb.http.route(
     "GET",
     "/snapshot",
     async (c) => {
       // The app's URLSession sends "BBTouchbar/<version> CFNetwork/…"; other clients do not count.
-      if (isAppAgent(c.req.header("user-agent"))) lastPollAt = Date.now();
+      const agent = c.req.header("user-agent");
+      if (agent === "BBTouchbar/helper") lastHelperPollAt = Date.now();
       return c.json(await snapshot());
     },
     { auth: "token" },
@@ -314,32 +312,26 @@ export default async function plugin(bb: BbPluginApi) {
   const root = pluginRoot();
   const pluginVersion = readVersion(root);
 
-  function scriptCli(which: AppScript) {
-    return cliCommand({
-      summary:
-        which === "install"
-          ? "Print the command that builds and installs the notch app from this plugin copy; --run runs it"
-          : "Print the command that removes the notch app; --run runs it",
-      options: { run: { type: "boolean", description: "Run the script now and print its output" } },
-      async run(input) {
-        if (process.platform !== "darwin") {
-          throw new PluginCliError("the notch app runs on macOS only", { code: "unsupported_platform" });
-        }
-        const path = scriptPath(root, which);
-        if (!input.options.run) {
-          return { exitCode: 0, stdout: [scriptCommand(root, which), "", ...SCRIPT_ABOUT[which]].join("\n") };
-        }
-        const r = await runScript(path);
-        const tail = r.timedOut ? "\n(stopped: the script ran longer than 10 minutes)" : "";
-        return { exitCode: r.code === 0 ? 0 : 1, stdout: `$ ${scriptCommand(root, which)}\n${r.output}${tail}` };
-      },
-    });
-  }
+  let nativeEnabled = (await settings.get()).nativeEnabled;
+  let nativePid: number | null = null;
+  settings.onChange((value) => { nativeEnabled = value.nativeEnabled; });
+  bb.background.service("notch-bar", {
+    async start(signal) {
+      await runNativeBar({
+        root,
+        directory: await bb.storage.experimental_directory(),
+        version: pluginVersion,
+        enabled: () => nativeEnabled,
+        lastPollAt: () => lastHelperPollAt,
+        pidChanged: (pid) => { nativePid = pid; },
+      }, signal);
+    },
+  });
 
   bb.cli.register(
     defineCli({
       name: "genidev-touchbar",
-      summary: "Notch Bar: plan summary for the MacBook notch app (projects, tasks done/planned, work time) and the app installer",
+      summary: "Notch Bar: BB-managed MacBook panel and task progress",
       commands: {
         snapshot: cliCommand({
           summary: "Threads with a plan: project, done/total, remaining, work time, state",
@@ -377,15 +369,14 @@ export default async function plugin(bb: BbPluginApi) {
             return { exitCode: 0, stdout: input.options.json ? JSON.stringify({ url }) : url };
           },
         }),
-        "install-app": scriptCli("install"),
-        "uninstall-app": scriptCli("uninstall"),
         status: cliCommand({
-          summary: "Is the notch app installed and running, its version, and when it last read the snapshot",
+          summary: "Status of the BB-managed Notch Bar process and its last snapshot",
           options: { json: { type: "boolean", description: "Print the status as JSON" } },
           async run(input) {
-            const s = await appStatus(lastPollAt);
-            if (input.options.json) return { exitCode: 0, stdout: JSON.stringify({ ...s, pluginVersion }) };
-            return { exitCode: 0, stdout: formatStatus(s, pluginVersion, Date.now(), root) };
+            const state = { platform: process.platform, enabled: nativeEnabled, pid: nativePid, lastPollAt: lastHelperPollAt, pluginVersion };
+            if (input.options.json) return { exitCode: 0, stdout: JSON.stringify(state) };
+            const heartbeat = state.lastPollAt === null ? "no snapshot yet" : `${Math.round((Date.now() - state.lastPollAt) / 1000)} s ago`;
+            return { exitCode: 0, stdout: `Notch Bar ${pluginVersion} (managed by BB)\nProcess: ${nativePid ?? "not running"}\nSnapshot: ${heartbeat}` };
           },
         }),
       },

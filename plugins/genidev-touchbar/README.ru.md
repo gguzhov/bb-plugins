@@ -16,37 +16,14 @@
 
 Подробно о поведении: [features/notch-strip.md](features/notch-strip.md).
 
-## Из чего состоит
+## Установка и управление
 
-- Плагин bb `genidev-touchbar` (в каталоге — Notch Bar) (TypeScript, без интерфейса в окне bb) считает сводку.
-- Приложение `BBTouchbar.app` (Swift, AppKit и SwiftUI) рисует её. Исходники в `native/`.
+Включи плагин Notch Bar в BB 0.51 или новее. Для панели у выреза нужны macOS 13+, открытая сессия пользователя и Xcode Command Line Tools. BB собирает нативный помощник при первом запуске версии и управляет им через настройку **Показывать Notch Bar**. Данные берутся из Working Thread. Талисман и выбранный звук подхватываются из существующего профиля.
 
-Как части связаны: [ARCHITECTURE.md](ARCHITECTURE.md). Цвета и размеры: [DESIGN.md](DESIGN.md).
-
-## Установка
-
-Нужны bb 0.50 или новее, включённый плагин Working Thread (`task-queue`), macOS 13 или новее и Xcode Command Line Tools.
-
-```
-bb plugin install ~/.bb/plugins_bb/bb-plugin-touchbar --yes
-~/.bb/plugins_bb/bb-plugin-touchbar/native/install.sh
+```sh
+bb genidev-touchbar status
+bb genidev-touchbar snapshot
+bb plugin config genidev-touchbar set nativeEnabled false
 ```
 
-`install.sh` собирает приложение, кладёт его в `~/Applications/BBTouchbar.app` и включает запуск при входе в систему.
-
-## Команды
-
-```
-bb genidev-touchbar snapshot [--json]   # треды с планом: проект, счёт, осталось, время, состояние
-bb genidev-touchbar endpoint [--json]   # адрес сводки для приложения
-native/run.sh status|restart|stop|logs
-native/uninstall.sh
-```
-
-## Проверка после правок
-
-```
-npm run typecheck && npm test && npm run build
-bb plugin reload genidev-touchbar
-native/build/BBTouchbar.app/Contents/MacOS/BBTouchbar --selftest
-```
+Исходники помощника в `native/`. Устройство и проверка описаны в [ARCHITECTURE.md](ARCHITECTURE.md).

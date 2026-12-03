@@ -9,6 +9,15 @@ APP_NAME="BBTouchbar"
 BUNDLE_ID="app.gguzhov.bb-touchbar"
 VERSION="0.2.3"
 MIN_OS="13.0"
+if [ "${1:-}" = "--helper" ]; then
+  DEST="${2:?helper output path required}"
+  ARCH="$(uname -m)"
+  xcrun swiftc -O -swift-version 5 -target "$ARCH-apple-macos$MIN_OS" \
+    -framework AppKit -framework SwiftUI -o "$DEST" Sources/*.swift
+  codesign --force --sign - --identifier "$BUNDLE_ID" "$DEST"
+  codesign --verify --strict "$DEST"
+  exit
+fi
 BUILD="${BB_TOUCHBAR_BUILD_DIR:-build}"
 APP="$BUILD/$APP_NAME.app"
 

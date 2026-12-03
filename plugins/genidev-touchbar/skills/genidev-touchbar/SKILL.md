@@ -1,11 +1,11 @@
 ---
 name: genidev-touchbar
-description: Notch Bar — a strip around the MacBook camera notch that shows bb agents' plans (projects in work, tasks done/planned, work time). Use for `bb genidev-touchbar snapshot|endpoint|status|install-app|uninstall-app`, and to install, restart or diagnose the notch app.
+description: Notch Bar — a strip around the MacBook camera notch that shows bb agents' plans (projects in work, tasks done/planned, work time). Use for `bb genidev-touchbar snapshot|endpoint|status`, and to control the BB-managed notch bar.
 ---
 
 # Notch Bar (genidev-touchbar)
 
-The plugin builds a summary of threads that have a work plan in the card above the composer (the Working Thread plugin, id `task-queue`). A small macOS app, `BBTouchbar.app`, draws it as a black strip around the camera notch: a robot, the number of projects in work and the overall tasks done/planned. Hovering opens a panel with one row per thread: the current task, its time and a track of blocks per task. A click expands the tasks; the arrow opens the thread in bb.
+The plugin builds a summary of threads that have a work plan in the card above the composer (the Working Thread plugin, id `task-queue`). A native helper that BB starts draws it as a black strip around the camera notch: a robot, the number of projects in work and the overall tasks done/planned. Hovering opens a panel with one row per thread: the current task, its time and a track of blocks per task. A click expands the tasks; the arrow opens the thread in bb.
 
 ## What is counted
 
@@ -24,9 +24,6 @@ bb genidev-touchbar snapshot --json   # snapshot in the lib/contract.ts format
 bb genidev-touchbar endpoint          # snapshot URL for the app (127.0.0.1)
 bb plugin token genidev-touchbar      # token for the x-bb-plugin-token header
 bb genidev-touchbar status            # app installed? running? version, last snapshot read
-bb genidev-touchbar install-app       # print the exact install command for this plugin copy
-bb genidev-touchbar install-app --run # build and install the app now (about a minute)
-bb genidev-touchbar uninstall-app [--run]
 ```
 
 Card states: `working` — an agent turn runs, `waiting` — the plan waits for the owner, `error`, `done`, `idle` — plan open, nobody works.
@@ -38,9 +35,10 @@ bb plugin config genidev-touchbar set recentHours 24   # how far back to look fo
 bb plugin config genidev-touchbar set cardLimit 12     # how many cards to send
 ```
 
-## The app
+## Native helper
 
-`install-app` prints `/bin/bash <plugin folder>/native/install.sh`. The script builds the app with swiftc (Xcode Command Line Tools), copies it to `~/Applications/BBTouchbar.app`, writes `~/Library/Application Support/bb-touchbar/config.json` with the bb path and installs the LaunchAgent `app.gguzhov.bb-touchbar`. `native/run.sh status|restart|stop|logs` controls a running copy. App log: `~/Library/Logs/bb-touchbar.log`.
+Enable or disable **Показывать Notch Bar** in the plugin settings. BB builds and manages the native process automatically on the logged-in Mac. The helper is installed in BB’s plugin storage.
+
 
 Custom mascot: put PNG frames (`idle.png`, `left.png`, `right.png`, `asking.png`, `upset.png`, `happy.png`, `sleeping.png`; see `native/Assets/mascot/README.md`) in `~/Library/Application Support/bb-touchbar/mascot/` and restart the app. Without them it draws a robot.
 

@@ -767,7 +767,9 @@ enum SelfTest {
         mp.layout = mp.computeLayout()
         check("полоска всегда в спокойном режиме", mp.layout.calm ? "да" : "нет", "да")
         check("пункты меню", AppMenu.items(mp).map { $0.label }.joined(separator: " | "),
-              "Обновить данные | [x] Сообщать у выреза, когда тред закончил или ждёт ответа | Звук завершения проекта | [ ] Не закрывать значки строки меню | --- | Выключить полоску (вернётся после перезагрузки)")
+              "Обновить данные | [x] Сообщать у выреза, когда тред закончил или ждёт ответа | Звук завершения проекта | [ ] Не закрывать значки строки меню | --- | " +
+              (ProcessInfo.processInfo.environment["BB_NOTCH_BAR_MANAGED"] == "1"
+                ? "Выключить Notch Bar" : "Выключить полоску (вернётся после перезагрузки)"))
         Prefs.bannersOn = false
         let soundChoices = AppMenu.items(mp)[2].choices
         check("системные звуки можно выбрать независимо от сообщений по тредам", String(soundChoices.contains { $0.title == "Glass" }), "true")
