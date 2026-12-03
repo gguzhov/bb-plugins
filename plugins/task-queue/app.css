@@ -628,11 +628,15 @@
 }
 
 /* Only native cards with matching rows in Working Thread go aside. */
-[data-app-composer]:has([data-tqueue-card]) [data-tqueue-aside] {
+:is([data-app-composer], [data-promptbox-shell]):has([data-tqueue-card]) [data-tqueue-aside] {
   display: none !important;
 }
 
-/* A child question stays in bb's card, including if Liquid Glass hid it earlier. */
+/* Keep the native fallback visible even if Liquid Glass marked it as hidden earlier. */
+[data-lg-dock-collapsed] > .grid[data-lg-dock-empty]:has([data-tqueue-native-visible]) {
+  display: grid !important;
+}
+
 [data-lg-dock-collapsed] > .grid .contents[data-lg-dock-hidden]:has([data-tqueue-native-visible]) {
   display: contents !important;
 }

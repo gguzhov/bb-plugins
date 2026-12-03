@@ -28,11 +28,12 @@ test("the package declares no other plugin as a requirement", () => {
 
 test("every other banner above the plan card goes, except an item with a child's question", () => {
   const css = read("../app.css");
-  const rule = css.match(/\[data-app-composer\]:has\(\[data-tqueue-card\]\) \[data-tqueue-aside\][^{]*\{[^}]*\}/);
+  const rule = css.match(/:has\(\[data-tqueue-card\]\) \[data-tqueue-aside\][^{]*\{[^}]*\}/);
   assert.ok(rule, "rule present");
   assert.match(rule[0], /display: none !important/);
   const app = read("../app.tsx");
-  assert.match(app, /useDeckAside\(card, shown, plan !== null, items, children\)/);
+  assert.match(app, /useDeckAside\(anchor, threadId, plan !== null, items, children\)/);
+  assert.match(app, /coversBackground\(item, items\) \? ASIDE_ATTR : KEEP_ATTR/);
   assert.match(app, /hasPlan && !needsOwnerAnswer\(item\)/);
   assert.doesNotMatch(app.slice(app.indexOf("function useDeckAside")), /composer-predictions/);
 });

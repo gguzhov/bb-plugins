@@ -296,7 +296,7 @@ function acceptTone(share: number): "ok" | "warn" | undefined {
 
 // ── Background work, read through task-queue's `activity` RPC ─────────────
 
-const STACK = "[data-app-composer] > .grid";
+const STACK = ":is([data-app-composer], [data-promptbox-shell]) > .grid";
 const CLOSED_MS = 5000;
 const OPEN_MS = 2000;
 const NO_ACTIVITY: ActivityDto[] = [];
@@ -885,16 +885,16 @@ function useScrollFade(): [React.RefObject<HTMLDivElement | null>, boolean] {
 const ASIDE_ATTR = "data-tqueue-aside";
 const KEEP_ATTR = "data-tqueue-native-visible";
 
-/** Replace native cards only when this card has the same work. */
+/** Keep one visible place to inspect BB's background work. */
 function useDeckAside(
   root: React.RefObject<HTMLElement | null>,
-  shown: boolean,
+  threadId: string | null,
   hasPlan: boolean,
   items: readonly ActivityDto[],
   children: readonly PluginSidebarThread[],
 ): void {
   useEffect(() => {
-    if (!shown) return;
+    if (threadId === null) return;
     const grid = root.current?.closest(STACK);
     if (!grid) return;
     const marked = new Map<Element, { attr: string; ownsDeck: boolean }>();
@@ -911,7 +911,7 @@ function useDeckAside(
           if (childNeedsAnswer(item, children)) want.set(item, KEEP_ATTR);
           else if (coversChildren(item, children)) want.set(item, ASIDE_ATTR);
         } else if (kind === "background") {
-          if (!needsOwnerAnswer(item) && coversBackground(item, items)) want.set(item, ASIDE_ATTR);
+          want.set(item, !needsOwnerAnswer(item) && coversBackground(item, items) ? ASIDE_ATTR : KEEP_ATTR);
         } else if (hasPlan && !needsOwnerAnswer(item) && (!item.hasAttribute(DECK_UI) || marked.has(item))) {
           want.set(item, ASIDE_ATTR);
         }
@@ -941,7 +941,7 @@ function useDeckAside(
       for (const [item, mark] of marked) clear(item, mark);
       if (marked.size > 0) rescanDeck();
     };
-  }, [root, shown, hasPlan, items, children]);
+  }, [root, threadId, hasPlan, items, children]);
 }
 
 function TaskQueueBanner() {
@@ -969,7 +969,7 @@ function TaskQueueBanner() {
   // Phones (liquid-glass "pills"): the card stays a full-width card above the prompt box, not a pill.
   const pillsDeck = usePillsMode();
   useDeckOptOut(card, pillsDeck, shown);
-  useDeckAside(card, shown, plan !== null, items, children);
+  useDeckAside(anchor, threadId, plan !== null, items, children);
   useKeyboardFold(card, shown && open && pillsDeck, setOpen);
 
   if (threadId === null) return null;
