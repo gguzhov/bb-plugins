@@ -1,7 +1,9 @@
 import type { PluginBrowserBbSdk } from "@get-bb/plugin-sdk/app";
 
 type Interactions = Pick<PluginBrowserBbSdk["threads"]["interactions"], "list" | "resolve" | "respond">;
-export type QuestionKind = "provider" | "plugin";
+export const PLUGIN_QUESTION_REQUEST = "ask-user-question/ask-user-question";
+export const CODEX_QUESTION_REQUEST = "provider-codex/async-question";
+export type QuestionKind = "provider" | "plugin" | "codex";
 export type NewQuestionTarget = {
   kind: QuestionKind;
   prompt: string;
@@ -22,6 +24,16 @@ function pluginPrompts(data: unknown): Prompt[] {
     (!("required" in question) || typeof question.required === "boolean")) ? questions : [];
 }
 
+function codexPrompts(data: unknown): Prompt[] {
+  if (typeof data !== "object" || data === null || !("questions" in data) || !Array.isArray(data.questions)) return [];
+  const questions: unknown[] = data.questions;
+  // Use the same one-based IDs as the Codex provider's question renderer.
+  return questions.every((question): question is { title: string } =>
+    typeof question === "object" && question !== null && "title" in question && typeof question.title === "string")
+    ? questions.map(({ title }, index) => ({ id: `question-${index + 1}`, prompt: title, allowFreeText: true }))
+    : [];
+}
+
 /** A deliberate user action on the visible question. Native cancellation is never called. */
 export async function requestNewQuestion(interactions: Interactions, threadId: string, target: NewQuestionTarget): Promise<void> {
   if (!target.isCurrent()) return;
@@ -33,9 +45,15 @@ export async function requestNewQuestion(interactions: Interactions, threadId: s
     let questions: Prompt[];
     if (target.kind === "provider" && payload.kind === "user_question") {
       questions = payload.questions;
-    } else if (target.kind === "plugin" && payload.kind === "plugin" && origin?.kind === "plugin" &&
-               origin.pluginId === "ask-user-question" && origin.rendererId === "ask-user-question") {
-      questions = pluginPrompts(payload.data);
+    } else if (payload.kind === "plugin" && origin?.kind === "plugin") {
+      const request = `${origin.pluginId}/${origin.rendererId}`;
+      if (target.kind === "plugin" && request === PLUGIN_QUESTION_REQUEST) {
+        questions = pluginPrompts(payload.data);
+      } else if (target.kind === "codex" && request === CODEX_QUESTION_REQUEST) {
+        questions = codexPrompts(payload.data);
+      } else {
+        return [];
+      }
     } else {
       return [];
     }

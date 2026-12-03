@@ -1,14 +1,13 @@
-import type { NewQuestionTarget } from "./question-retry.ts";
+import { CODEX_QUESTION_REQUEST, PLUGIN_QUESTION_REQUEST, type NewQuestionTarget, type QuestionKind } from "./question-retry.ts";
 import { QUESTION_FORM, restoreQuestionActions, updateQuestionActions, type QuestionActions } from "./question-actions.ts";
 
 const COMPOSER = '[data-promptbox-shell]:not([data-app-composer-role="secondary"])';
 const STACK = `${COMPOSER} > .grid`;
-const PLUGIN_REQUEST = '[data-testid="plugin-request-banner"][data-request-kind="ask-user-question/ask-user-question"]';
+const PLUGIN_REQUEST = '[data-testid="plugin-request-banner"]';
 const PROVIDER_QUESTION = '[data-testid="user-question-banner"]';
-export const QUESTION_BANNER = [
-  `${PROVIDER_QUESTION}:not([data-presentation="inline"])`,
-  `${PLUGIN_REQUEST} > [data-testid="plugin-interaction-shell"]:not([data-presentation="inline"])`,
-].join(", ");
+const PLUGIN_QUESTION = `${PLUGIN_REQUEST}:is([data-request-kind="${PLUGIN_QUESTION_REQUEST}"], [data-request-kind="${CODEX_QUESTION_REQUEST}"])`;
+const CODEX_QUESTION = `${PLUGIN_REQUEST}[data-request-kind="${CODEX_QUESTION_REQUEST}"]`;
+export const QUESTION_BANNER = `:is(${PROVIDER_QUESTION}, ${PLUGIN_QUESTION} > [data-testid="plugin-interaction-shell"]):not([data-presentation="inline"])`;
 export const QUESTION_PROMPT = `${QUESTION_FORM} fieldset legend`;
 export const QUESTION_TOGGLE = "button[aria-expanded][aria-controls]";
 const DECK_UI = "data-lg-dock-ui";
@@ -20,6 +19,7 @@ type QuestionRow = {
   label: Element;
   caption: HTMLSpanElement;
   repeatedPrompt: Element | null;
+  attribution: Element | null;
   labelledBy: string | null;
   deckItem: Element | null;
   ownsDeckMark: boolean;
@@ -58,7 +58,7 @@ function prepareRow(
   deckItem?.classList.add("genidev-question-stack-item");
   if (ownsDeckMark) deckItem.setAttribute(DECK_UI, "");
   const row: QuestionRow = {
-    header, button, label, caption, repeatedPrompt: null, labelledBy, deckItem, ownsDeckMark, actions: null, clicked: false, collapsing: false,
+    header, button, label, caption, repeatedPrompt: null, attribution: null, labelledBy, deckItem, ownsDeckMark, actions: null, clicked: false, collapsing: false,
     rememberClick: (event) => {
       if (!row.collapsing && (event.target as Element | null)?.closest(QUESTION_TOGGLE)) row.clicked = true;
     },
@@ -78,6 +78,7 @@ function restoreRow(banner: Element, row: QuestionRow): void {
   row.button.classList.remove("genidev-question-toggle");
   row.label.classList.remove("genidev-question-original-label");
   row.repeatedPrompt?.classList.remove("genidev-question-repeat");
+  row.attribution?.classList.remove("genidev-question-attribution");
   row.caption.remove();
   row.deckItem?.classList.remove("genidev-question-stack-item");
   if (row.ownsDeckMark) row.deckItem?.removeAttribute(DECK_UI);
@@ -102,9 +103,11 @@ export function installQuestionBanners(
       const button = header?.querySelector<HTMLButtonElement>(QUESTION_TOGGLE);
       const label = button?.querySelector("span[title]");
       const legend = banner.querySelector(QUESTION_PROMPT);
-      const prompt = legend?.textContent?.trim();
       const form = legend?.closest(QUESTION_FORM);
-      if (!header || !button || !label || !legend || !prompt || !form) continue;
+      const kind: QuestionKind = banner.matches(PROVIDER_QUESTION) ? "provider" : banner.parentElement?.matches(CODEX_QUESTION) ? "codex" : "plugin";
+      // The Codex request title is already available while BB mounts its form.
+      const prompt = legend?.textContent?.trim() || (kind === "codex" ? label?.getAttribute("title")?.trim() : "");
+      if (!header || !button || !label || !prompt) continue;
       current.add(banner);
       let row = rows.get(banner);
       const clicked = row?.clicked ?? false;
@@ -126,19 +129,30 @@ export function installQuestionBanners(
       }
       // BB may also render the legend's text as a plain div. Keep the
       // semantic legend for the fieldset and show the prompt in the header.
-      const preview = legend.nextElementSibling;
+      const preview = legend?.nextElementSibling;
       const repeatedPrompt = preview?.matches("div") && preview.childElementCount === 0 && preview.textContent?.trim() === prompt ? preview : null;
       if (row.repeatedPrompt !== repeatedPrompt) {
         row.repeatedPrompt?.classList.remove("genidev-question-repeat");
         repeatedPrompt?.classList.add("genidev-question-repeat");
         row.repeatedPrompt = repeatedPrompt;
       }
-      row.actions = updateQuestionActions(form, row.actions, () => askAgain({
-        kind: banner.matches(PROVIDER_QUESTION) ? "provider" : "plugin",
-        prompt,
-        isCurrent: () => banner.isConnected && banner.querySelector(QUESTION_PROMPT)?.textContent?.trim() === prompt &&
-          rows.has(banner),
-      }));
+      const attribution = kind === "codex" ? banner.querySelector(":scope > div[id] > div > p:first-child") : null;
+      if (row.attribution !== attribution) {
+        row.attribution?.classList.remove("genidev-question-attribution");
+        attribution?.classList.add("genidev-question-attribution");
+        row.attribution = attribution;
+      }
+      if (form) {
+        row.actions = updateQuestionActions(form, row.actions, () => askAgain({
+          kind,
+          prompt,
+          isCurrent: () => banner.isConnected && banner.querySelector(QUESTION_PROMPT)?.textContent?.trim() === prompt &&
+            rows.has(banner),
+        }));
+      } else if (row.actions) {
+        restoreQuestionActions(row.actions);
+        row.actions = null;
+      }
       // When one of several requests settles, BB can open the next by default.
       // Respect any disclosure the user has already touched.
       if (!row.clicked && button.getAttribute("aria-expanded") === "true") {

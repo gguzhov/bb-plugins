@@ -36,7 +36,8 @@
 }
 
 .genidev-question-original-label,
-.genidev-question-repeat {
+.genidev-question-repeat,
+.genidev-question-attribution {
   display: none;
 }
 

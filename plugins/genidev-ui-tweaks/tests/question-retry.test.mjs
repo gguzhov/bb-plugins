@@ -43,6 +43,23 @@ test("две одинаковые формулировки в одном тре�
   assert.deepEqual(calls.map(([called]) => called), ["list"]);
 });
 
+test("новый вопрос Codex отправляется в форматe ответа асинхронной формы", async () => {
+  const codex = {
+    ...plugin,
+    id: "codex-1",
+    origin: { kind: "plugin", pluginId: "provider-codex", rendererId: "async-question" },
+    payload: { kind: "plugin", data: { questions: [{ title: "Первый вопрос?" }, { title: prompt, options: null }] } },
+  };
+  const { sdk, calls } = fixture([provider, plugin, codex]);
+  await requestNewQuestion(sdk, "thread-a", { ...target, kind: "codex" });
+  assert.deepEqual(calls.map(([called]) => called), ["list", "respond"]);
+  const args = calls[1][1];
+  assert.equal(args.interactionId, "codex-1");
+  assert.deepEqual(Object.keys(args.value.answers), ["question-1", "question-2"]);
+  assert.deepEqual(args.value.answers["question-2"].selected, []);
+  assert.match(args.value.answers["question-2"].freeText, /^Задай новый вопрос/);
+});
+
 test("устаревшая карточка и вопросы в других тредах не получают ответ", async () => {
   let stale = false;
   const { sdk, calls } = fixture([]);

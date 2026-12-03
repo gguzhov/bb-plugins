@@ -12,7 +12,7 @@ function fixture(t) {
   const { document } = window;
   const stack = document.querySelector(".grid");
 
-  const mount = (id, { variant = "provider", expanded = true, question = prompt } = {}) => {
+  const mount = (id, { variant = "provider", expanded = true, question = prompt, loadForm = true } = {}) => {
     const banner = document.createElement("section");
     banner.dataset.testid = variant === "provider" ? "user-question-banner" : "plugin-interaction-shell";
     banner.innerHTML = `
@@ -33,7 +33,21 @@ function fixture(t) {
     const expandedPrompt = legend.nextElementSibling;
     expandedPrompt.textContent = question;
     const [main, chevron, choice, cancel, submit] = banner.querySelectorAll("button");
-    const body = banner.querySelector("[data-question-form]").parentElement;
+    const form = banner.querySelector("[data-question-form]");
+    const body = form.parentElement;
+    if (variant === "codex") {
+      const label = main.querySelector("span[title]");
+      label.title = question;
+      label.textContent = question;
+      const content = document.createElement("div");
+      const attribution = document.createElement("p");
+      attribution.textContent = "Requested by Codex provider";
+      const fieldset = document.createElement("fieldset");
+      fieldset.append(form);
+      content.append(attribution, fieldset);
+      body.append(content);
+    }
+    if (!loadForm) form.remove();
     const show = (value) => {
       for (const button of [main, chevron]) button.setAttribute("aria-expanded", String(value));
       body.hidden = !value;
@@ -44,7 +58,10 @@ function fixture(t) {
     const wrap = variant === "provider" ? banner : document.createElement("div");
     if (variant !== "provider") {
       wrap.dataset.testid = "plugin-request-banner";
-      wrap.dataset.requestKind = variant === "plugin" ? "ask-user-question/ask-user-question" : "another-plugin/dialog";
+      wrap.dataset.requestKind = {
+        plugin: "ask-user-question/ask-user-question",
+        codex: "provider-codex/async-question",
+      }[variant] ?? "another-plugin/dialog";
       wrap.append(banner);
     }
     const actions = [];
@@ -61,12 +78,12 @@ function fixture(t) {
       wrap.remove();
     });
     stack.append(wrap);
-    return { banner, wrap, main, chevron, legend, expandedPrompt, body, choice, cancel, submit, actions, show };
+    return { banner, wrap, main, chevron, legend, expandedPrompt, body, form, choice, cancel, submit, actions, show };
   };
   return { window, document, stack, mount };
 }
 
-for (const variant of ["provider", "plugin"]) {
+for (const variant of ["provider", "plugin", "codex"]) {
   test(`${variant}: свёрнутый вопрос открывается обеими нативными кнопками и исчезает после ответа`, async (t) => {
     const { document, mount } = fixture(t);
     const row = mount("one", { variant });
@@ -126,6 +143,25 @@ for (const variant of ["provider", "plugin"]) {
     assert.deepEqual(requested, [[variant, prompt]]);
   });
 }
+
+test("Codex получает отдельную строку в колоде до загрузки формы", async (t) => {
+  const { document, mount } = fixture(t);
+  const row = mount("codex", { variant: "codex", loadForm: false });
+  const dispose = installQuestionBanners(document);
+  t.after(dispose);
+  assert.ok(row.banner.classList.contains("genidev-question-banner"));
+  assert.ok(row.wrap.hasAttribute("data-lg-dock-ui"));
+  assert.equal(row.main.querySelector(".genidev-question-prompt").textContent, prompt);
+  assert.equal(row.main.getAttribute("aria-expanded"), "false");
+
+  row.main.click();
+  row.body.querySelector("fieldset").append(row.form);
+  await flush();
+  assert.equal(row.main.getAttribute("aria-expanded"), "true");
+  assert.equal(row.cancel.textContent, "Новый вопрос");
+  assert.equal(row.submit.textContent, "Ответить");
+  assert.ok(row.body.querySelector("p").classList.contains("genidev-question-attribution"));
+});
 
 test("описание старого варианта сохраняется, а у завершённой фразы нет второй точки", async (t) => {
   const { document, mount } = fixture(t);
