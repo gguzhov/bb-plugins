@@ -20,7 +20,10 @@ export function cardChrome(signal:AbortSignal){
    mark(row,MARK_SECONDARY,/^(Parent:|Родитель:)/.test(row.textContent?.trim()||''));
   });
   document.querySelectorAll<HTMLElement>('[data-thread-context-card-section]').forEach(section=>{
-   mark(section,MARK_SECONDARY,/^(Child threads|Дочерние чаты)$/i.test(section.getAttribute('aria-label')||''));
+   // BB 0.51 puts the accessible name on the core section inside the card wrapper.
+   const label=section.getAttribute('aria-label')??
+    section.querySelector('[data-thread-context-card-body] > [data-bb-plugin="bb--core"] > section[aria-label]')?.getAttribute('aria-label');
+   mark(section,MARK_SECONDARY,/^(Child threads|Дочерние чаты)$/i.test(label?.trim()||''));
   });
   document.querySelectorAll<HTMLElement>('[data-thread-context-card]').forEach(card=>{
    mark(card,MARK_CARD,card.querySelector('.tm-widget')!==null);
