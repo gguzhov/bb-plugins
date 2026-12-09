@@ -23,6 +23,7 @@ export interface ActivityItem {
   /** Last lines the command printed; empty when it printed nothing or the file is out of reach. */
   output: string[];
   running: Activity["running"];
+  rowId?: string;
 }
 
 /** Segments read on every refresh. */

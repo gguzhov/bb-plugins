@@ -19,6 +19,7 @@ import { PLAN_CHANNEL, allSteps, readStored, type AgentLabel, type Plan } from "
 import { stripCodes } from "./agent-names.ts";
 import { createPlanCli, createPlanService, runPlanTool } from "./plan-service.ts";
 import { createActivitySource } from "./activity-source.ts";
+import { planItems, recordHelpers, threadItem, type ThreadRow } from "./helpers.ts";
 import { LANGUAGE_OPTIONS, resolveLang, t, type Lang } from "./i18n.ts";
 import { MIGRATION_KEY, counts, mergePlans, reportText, sameCount, type ThreadReport } from "./migrate.ts";
 
@@ -38,6 +39,19 @@ const planStepSchema = z.object({
   reworkAt: z.number().optional(),
   reviewAt: z.number().optional(),
   doneAt: z.number().optional(),
+  helpers: z.array(z.object({
+    kind: z.enum(["agent", "thread", "command", "other"]),
+    id: z.string(),
+    alias: z.string().optional(),
+    name: z.string().optional(),
+    title: z.string(),
+    status: z.enum(["active", "done", "error", "skipped"]),
+    waiting: z.boolean().optional(),
+    startedAt: z.number().optional(),
+    endedAt: z.number().optional(),
+    model: z.string().optional(),
+    href: z.string().optional(),
+  })).optional(),
 });
 const planSchema = z.object({
   id: z.string(),
@@ -82,6 +96,12 @@ const activitySchema = z.object({
   nameFromHistory: z.boolean().optional(),
   /** Model the agent runs on, when thread-materials knows it. */
   model: z.string().nullable().optional(),
+  /** Running agent: its timeline row's id, the id it has once done. */
+  rowId: z.string().optional(),
+  /** A subagent thread: its address in bb. */
+  href: z.string().optional(),
+  /** A subagent thread waits for the owner's answer. */
+  waiting: z.boolean().optional(),
 });
 export type ActivityDto = z.infer<typeof activitySchema>;
 
@@ -126,7 +146,7 @@ const TICKET_ITEM = {
     title: { type: "string" },
     status: { type: "string", enum: STATUS_ENUM },
     code: { type: "string", description: "Optional old ticket code, never shown; not needed for new plans" },
-    agent: { type: "string", description: "Who works on the ticket: the subagent's description as given at launch, or a child thread id thr_…" },
+    agent: { type: "string", description: "Who works on the ticket: the subagent's description as given at launch, or the thr_… id of a subagent thread" },
     points: { type: "integer", enum: [1, 2, 3, 5, 8, 13], description: "Size; counts as 1 when left out" },
     owner: { type: "string", description: "Who does it, up to 40 characters: the executor's model (\"Sonnet 5.5\") or \"Lead: <model>\"" },
     desc: { type: "string", description: "One or two sentences in the user's language: what gets done and what comes of it (up to 300 characters); the user reads it on hover" },
@@ -164,7 +184,7 @@ export const PLAN_TOOL_PARAMETERS = {
     active: { type: "string", description: "Ticket that becomes current; earlier current tickets count as done" },
     start: {
       type: "array",
-      description: "Tickets to put in work (others stay in work); with agent: who does it — the subagent's description or a child thread id",
+      description: "Tickets to put in work (others stay in work); with agent: who does it — the subagent's description or a subagent thread's thr_ id",
       items: { anyOf: [{ type: "string" }, { type: "object", required: ["ticket"], properties: { ticket: { type: "string" }, agent: { type: "string" } } }] },
     },
     assign: {
@@ -415,6 +435,18 @@ export default async function plugin(bb: BbPluginApi) {
       } catch {
         return { items: [], available: false };
       }
+      // Subagent threads are helpers like subagents; a failed read leaves their records as they are.
+      let threads: ActivityDto[] | null = null;
+      try {
+        const rows = (await bb.sdk.threads.list({ parentThreadId: threadId, limit: 100 })) as unknown as ThreadRow[];
+        threads = rows.flatMap((row) => {
+          const item = threadItem(row);
+          return item === null ? [] : [{ ...item, label: "Subagent", icon: null, update: null, tokens: null, toolUses: null, output: [], running: [] }];
+        });
+      } catch (error) {
+        bb.log.warn(`subagent threads unavailable: ${String(error)}`);
+      }
+      items = [...items, ...(threads ?? [])];
       const agents = items.some((item) => item.kind === "agent") ? await namedAgents(threadId) : [];
       let spare = 0;
       const running = [...items].sort((a, b) => (a.startedAt ?? 0) - (b.startedAt ?? 0));
@@ -429,7 +461,12 @@ export default async function plugin(bb: BbPluginApi) {
             : { name: FALLBACK[spare++ % FALLBACK.length]!, nameFromHistory: false },
         );
       }
-      return { items: items.map((item) => ({ ...item, ...(named.get(item.id) ?? {}) })), available: true };
+      const result = items.map((item) => ({ ...item, ...(named.get(item.id) ?? {}) }));
+      const read = { timeline: true, threads: threads !== null };
+      await plans.touch(threadId, (plan) => recordHelpers(plan, planItems(plan, result), Date.now(), read)).catch((error: unknown) => {
+        bb.log.warn(`helpers not recorded: ${String(error)}`);
+      });
+      return { items: result, available: true };
     },
     cli: async ({ argv, threadId }, { experimental_caller: caller }) => {
       if (caller.kind !== "plugin" || caller.pluginId !== LEGACY_PLUGIN) throw new Error("only background-peek forwards plan commands");
@@ -461,7 +498,8 @@ export default async function plugin(bb: BbPluginApi) {
       `task_queue_plan (or \`bb task-queue plan '<json>'\`), name epics "${words().epicPattern}", set owner` + " to the executor's model or " +
       "\"Lead: <model>\", give every ticket a one-two sentence desc in the user's language (the user reads it on hover), " +
       "name subagents in plain words in the user's language (what they do, no codes) and tie them to tickets with start:[{ticket,agent:\"<that description>\"}] or assign; " +
-      "a background command is tied the same way by its description, a child thread by its thr_ id. " +
+      "a background command is tied the same way by its description, a subagent thread (bb thread spawn --parent-self) by its thr_ id; " +
+      "work tied to no ticket is placed under the ticket in work, so tie it when several are. " +
       `The card names agents itself (${words().namesExample}). Move tickets with start/review/accept/rework (or next/done/active), ` +
       "send state needs_input before asking the user and done at the end. If a result is lost, check " +
       "`bb task-queue plan show --json` instead of repeating next.",

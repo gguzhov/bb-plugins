@@ -41,6 +41,8 @@ export interface Activity {
   outputPath: string | null;
   /** Agent: the commands and tool calls it is waiting on right now. Thoughts and finished steps stay in the chat. */
   running: Step[];
+  /** Running agent: the id of its timeline row, which names it once it is done. */
+  rowId?: string;
 }
 
 const MAX_TEXT = 400;
@@ -188,6 +190,7 @@ export function buildActivities(timeline: Row, progress: readonly TaskProgress[]
     const startedAt = num(active.startedAt);
 
     let details = agentDetails(undefined);
+    let rowId: string | null = null;
     let command: string | null = null;
     let outputPath: string | null = null;
     if (kind === "agent") {
@@ -203,6 +206,7 @@ export function buildActivities(timeline: Row, progress: readonly TaskProgress[]
       if (match !== undefined) {
         used.add(match);
         details = agentDetails(match);
+        rowId = str(match.id);
       }
     } else if (kind === "command" && startedAt !== null) {
       let best: Row | null = null;
@@ -240,6 +244,7 @@ export function buildActivities(timeline: Row, progress: readonly TaskProgress[]
       command,
       outputPath,
       ...details,
+      ...(rowId === null ? {} : { rowId }),
     };
   });
 

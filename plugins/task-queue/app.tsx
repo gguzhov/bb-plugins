@@ -13,7 +13,8 @@ import "./app.css";
 import React, { createContext, useContext, useEffect, useRef, useState } from "react";
 import { definePluginApp, experimental_useSidebarThreads, useComposer, useRealtime, useRpc, useSettings, type PluginSidebarThread } from "@get-bb/plugin-sdk/app";
 import type { ActivityDto, PlanDto, rpcContract } from "./server";
-import { PLAN_CHANNEL, planShown, progress, type StepStatus } from "./plan.ts";
+import { PLAN_CHANNEL, planShown, progress, type Helper, type StepStatus } from "./plan.ts";
+import { placeItems, planItems, ticketHelpers } from "./helpers.ts";
 import { percent, planMetrics, type Metrics } from "./metrics.ts";
 import { Icon } from "@/components/ui/icon";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
@@ -21,7 +22,7 @@ import { ownerLabel, queueName, ticketView } from "./format.ts";
 import { stripCodes } from "./agent-names.ts";
 import { DECK_UI, rescanDeck, useDeckOptOut, usePillsMode } from "./deck-opt-out.ts";
 import { activeChildren, childNeedsAnswer, coversBackground, coversChildren, nativeCardKind, needsOwnerAnswer, stackItems } from "./deck-aside.ts";
-import { epicHint, headerCurrent, linkAgents, nowDoing, planHints, unlinkedLine, spendLine, ticketHint } from "./hint.ts";
+import { epicHint, headerCurrent, nowDoing, planHints, unlinkedLine, spendLine, ticketHint } from "./hint.ts";
 import { agentDisplayName, duration, resolveLang, t, type Lang } from "./i18n.ts";
 
 /** The card's language: the setting, or with `auto` the page's then the browser's language. */
@@ -309,7 +310,7 @@ const NO_ACTIVITY: ActivityDto[] = [];
  * The hidden anchor is mounted even while there is no plan or activity;
  * successful reads are scoped to the current thread.
  */
-function useActivity(threadId: string | null, root: React.RefObject<HTMLElement | null>, open: boolean, runningThread: boolean): ActivityDto[] {
+function useActivity(threadId: string | null, root: React.RefObject<HTMLElement | null>, open: boolean, runningThread: boolean, childKey: string): ActivityDto[] {
   const rpc = useRpc<typeof rpcContract>();
   const [read, setRead] = useState<{ threadId: string; items: ActivityDto[] } | null>(null);
   useEffect(() => {
@@ -324,7 +325,7 @@ function useActivity(threadId: string | null, root: React.RefObject<HTMLElement 
     };
     const tick = () => {
       if (document.hidden) return;
-      const busy = runningThread || !!hostCard();
+      const busy = runningThread || childKey !== "" || !!hostCard();
       if (inFlight || (lastFetch !== 0 && !had && !busy) ||
         (had && busy && Date.now() - lastFetch < (open ? OPEN_MS : CLOSED_MS))) return;
       had = busy;
@@ -352,7 +353,7 @@ function useActivity(threadId: string | null, root: React.RefObject<HTMLElement 
       cancelled = true;
       window.clearInterval(timer);
     };
-  }, [rpc, threadId, root, open, runningThread]);
+  }, [rpc, threadId, root, open, runningThread, childKey]);
   return read !== null && read.threadId === threadId ? read.items : NO_ACTIVITY;
 }
 
@@ -361,9 +362,16 @@ function AgentDetail({ item, now, named }: { item: ActivityDto; now: number; nam
   const lang = useLang();
   const words = t(lang);
   const spend = spendLine(item, item.completedAt ?? now, lang);
+  const state = item.waiting ? words.needsAnswer : item.status === "active" ? null : words.stepWord[activityWord[item.status]];
+  const meta = [state, spend].filter((part) => part !== null && part !== "").join(" · ");
   return (
-    <div className="tqueue-agent">
-      {named ? <p className="tqueue-agent-name">{item.title}</p> : null}
+    <div className="tqueue-agent" data-status={item.status}>
+      {named ? (
+        <p className="tqueue-agent-name" title={item.title}>
+          {item.kind === "agent" && item.name ? `${itemName(item, lang)} · ` : ""}
+          {stripCodes(item.title)}
+        </p>
+      ) : null}
       {item.update === null ? null : <p className="tqueue-agent-note">{item.update}</p>}
       {item.kind === "command" && item.command !== null ? (
         <pre className="tqueue-agent-cmd" title={item.command}>
@@ -385,7 +393,13 @@ function AgentDetail({ item, now, named }: { item: ActivityDto; now: number; nam
         <p className="tqueue-agent-note">{words.thinkingLine}</p>
       ) : null}
       {item.output.length > 0 ? <pre className="tqueue-agent-out">{item.output.join("\n")}</pre> : null}
-      {spend === "" ? null : <p className="tqueue-agent-meta">{spend}</p>}
+      {meta === "" ? null : <p className="tqueue-agent-meta">{meta}</p>}
+      {item.href ? (
+        <a className="tqueue-agent-link" href={item.href}>
+          <Icon name="MessageSquare" className="size-3 shrink-0" />
+          {words.openThread}
+        </a>
+      ) : null}
     </div>
   );
 }
@@ -464,6 +478,32 @@ function itemName(item: ActivityDto, lang: Lang): string {
 
 const activityWord = { active: "running", done: "done", error: "failed", skipped: "cancelled" } as const;
 
+/** A helper recorded on the ticket, drawn like a live one once it left the thread's lists. */
+function fromRecord(record: Helper): ActivityDto {
+  return {
+    id: record.id,
+    ...(record.alias === undefined ? {} : { rowId: record.alias }),
+    kind: record.kind === "thread" ? "agent" : record.kind,
+    status: record.status,
+    native: false,
+    label: "Subagent",
+    title: record.title,
+    icon: null,
+    startedAt: record.startedAt ?? null,
+    completedAt: record.endedAt ?? null,
+    update: null,
+    tokens: null,
+    toolUses: null,
+    command: null,
+    output: [],
+    running: [],
+    name: record.name ?? null,
+    model: record.model ?? null,
+    ...(record.href === undefined ? {} : { href: record.href }),
+    ...(record.waiting ? { waiting: true } : {}),
+  };
+}
+
 /** «Неон — субагент, модель Opus 5.5. Работает 12 мин. Сейчас: думает» / "Neon: subagent, Opus 5.5. Running for 12 min. Now: thinking". */
 function agentLine(item: ActivityDto, since: number, lang: Lang): string {
   return t(lang).agentLine(
@@ -501,9 +541,11 @@ function TicketRow({
   const owner = view.owner === undefined ? null : ownerLabel(view.owner);
   // The left pill says who does the ticket (the model), in full; codes are never shown.
   const badge = owner;
-  const expandable = step.status === "active" && agents.length > 0;
-  const working = agents.filter((item) => item.kind === "agent");
-  const commands = agents.filter((item) => item.kind !== "agent");
+  // Everyone who worked on the ticket opens under it, in any state; the pill names those running now.
+  const expandable = agents.length > 0;
+  const running = agents.filter((item) => item.status === "active");
+  const working = running.filter((item) => item.kind === "agent");
+  const commands = running.filter((item) => item.kind !== "agent");
   // Time on this ticket: since the later of the ticket's start and the agent's start.
   const since =
     step.status !== "active" || isWaiting
@@ -515,7 +557,8 @@ function TicketRow({
   ].join(", ");
   const hintLines = () => {
     const hint = ticketHint(step, { now: Date.now(), waiting, agent: null, lang });
-    const who = since === null ? [] : agents.map((item) => agentLine(item, Math.max(since, item.startedAt ?? since), lang));
+    const who = agents.map((item) =>
+      agentLine(item, since === null || item.status !== "active" ? (item.startedAt ?? Date.now()) : Math.max(since, item.startedAt ?? since), lang));
     return [hint.title, hint.state, ...who];
   };
 
@@ -597,6 +640,12 @@ function TicketRow({
           <span className="tqueue-ticket-title">{view.name}</span>
           <span className="tqueue-ticket-pills">
             {pills.slice(0, 2)}
+            {agents.length > 1 ? (
+              <Pill className="tqueue-helpers-count" aria-label={words.helpersCount(agents.length)} title={words.helpersCount(agents.length)}>
+                <Icon name="Bot" className="size-3 shrink-0" />
+                {agents.length}
+              </Pill>
+            ) : null}
             {expandable ? <Icon name="ChevronDown" className="tqueue-ticket-chevron size-3 shrink-0" /> : null}
           </span>
         </li>
@@ -701,8 +750,9 @@ function PlanBlock({ plan, now, items }: { plan: PlanDto; now: number; items: re
   const currentKey = current === null ? "" : `${plan.id}:${current.title}:${current.status}`;
   const single = plan.stages.length === 1;
   const title = queueName(plan.title);
-  const { byTicket, unlinked } = linkAgents(plan, items);
-  const none: readonly ActivityDto[] = [];
+  // Every helper stands under a ticket: recorded, tied by `agent`, or placed by the plan's rules.
+  const { byTicket, unplaced } = placeItems(plan, planItems(plan, items));
+  const none: ActivityDto[] = [];
 
   // Bring the current ticket into view when it changes; scrolling by hand is left alone otherwise.
   useEffect(() => {
@@ -722,7 +772,7 @@ function PlanBlock({ plan, now, items }: { plan: PlanDto; now: number; items: re
         <span className="tqueue-row-title" title={title}>
           {title}
         </span>
-        <Hint lines={[hints.state, unlinkedLine(unlinked, lang)]}>
+        <Hint lines={[hints.state, unlinkedLine(unplaced, lang)]}>
           <Pill tone={PLAN_TONE[plan.state]} tabIndex={0}>
             {t(lang).planWord[plan.state]}
           </Pill>
@@ -760,13 +810,14 @@ function PlanBlock({ plan, now, items }: { plan: PlanDto; now: number; items: re
               withBadges={withBadges}
               open={toggled[key] ?? defaultOpen}
               onToggle={() => setToggled((value) => ({ ...value, [key]: !(value[key] ?? defaultOpen) }))}
-              agentsOf={(step) => byTicket.get(step) ?? none}
+              agentsOf={(step) => ticketHelpers(step, byTicket.get(step) ?? none, fromRecord)}
               now={now}
             />
           );
         })}
       </ol>
-      <OtherWork items={unlinked} now={now} />
+      {/* Only a plan without tickets leaves anything unplaced. */}
+      <OtherWork items={unplaced} now={now} />
     </div>
   );
 }
@@ -784,27 +835,6 @@ function OtherWork({ items, now, standalone = false }: { items: readonly Activit
       <ul className="tqueue-tickets">
         {items.map((item) => (
           <OtherRow key={item.id} item={item} now={now} />
-        ))}
-      </ul>
-    </section>
-  );
-}
-
-function ChildWork({ children }: { children: readonly PluginSidebarThread[] }) {
-  const words = t(useLang());
-  if (children.length === 0) return null;
-  return (
-    <section className="tqueue-other" aria-label={words.childThreads}>
-      <p className="tqueue-other-head">{words.childThreads} · {children.length}</p>
-      <ul className="tqueue-tickets">
-        {children.map((child) => (
-          <li key={child.id} className="tqueue-child-item">
-            <a className="tqueue-ticket tqueue-child-link" href={child.href}>
-              <Icon name="MessageSquare" className="size-3 shrink-0" />
-              <span className="tqueue-ticket-title">{child.displayTitle}</span>
-              {child.hasPendingInteraction ? <Pill tone="warn">{words.childNeedsInput}</Pill> : null}
-            </a>
-          </li>
         ))}
       </ul>
     </section>
@@ -842,8 +872,8 @@ function OtherRow({ item, now }: { item: ActivityDto; now: number }) {
             {item.update === null || open ? null : <span className="tqueue-activity-preview" title={item.update}>{item.update}</span>}
           </span>
           <span className="tqueue-ticket-pills">
-            <Pill className="tqueue-agent-pill" tone={item.status === "done" ? "ok" : item.status === "error" ? "bad" : undefined}>
-              <span className="tqueue-agent-names">{item.name ? `${itemName(item, lang)} · ` : ""}{words.stepWord[activityWord[item.status]]}</span>
+            <Pill className="tqueue-agent-pill" tone={item.waiting ? "warn" : item.status === "done" ? "ok" : item.status === "error" ? "bad" : undefined}>
+              <span className="tqueue-agent-names">{item.name ? `${itemName(item, lang)} · ` : ""}{item.waiting ? words.needsAnswer : words.stepWord[activityWord[item.status]]}</span>
               {item.startedAt === null || (item.status !== "active" && item.completedAt === null) ? null : (
                 <span className="tqueue-agent-time">
                   {"\u00a0· "}
@@ -968,8 +998,12 @@ function TaskQueueBanner() {
     [sidebar.status, sidebar.threads, threadId],
   );
   const plan = planShown(shownPlan, now) ? shownPlan!.plan : null;
-  const items = useActivity(threadId, anchor, open, composer?.isRunning === true);
-  const shown = plan !== null || items.length > 0 || children.length > 0;
+  // A running or waiting subagent thread keeps the list fresh like a running turn.
+  const childKey = children.map((child) => `${child.id}:${child.runtimeStatus}:${child.hasPendingInteraction}`).join(",");
+  const read = useActivity(threadId, anchor, open, composer?.isRunning === true, childKey);
+  // Without a plan, subagent threads show while they run or wait, as bb's own card did.
+  const items = React.useMemo(() => (plan === null ? read.filter((item) => !item.href || item.status === "active") : read), [plan, read]);
+  const shown = plan !== null || items.length > 0;
   // Phones (liquid-glass "pills"): the card stays a full-width card above the prompt box, not a pill.
   const pillsDeck = usePillsMode();
   useDeckOptOut(card, pillsDeck, shown);
@@ -1017,7 +1051,7 @@ function TaskQueueBanner() {
     );
   } else if (!open && plan === null) {
     const finished = items.filter((item) => item.status !== "active").length;
-    const total = items.length + children.length;
+    const total = items.length;
     pills.push(<Pill key="activity">{finished} / {total}</Pill>);
   }
 
@@ -1046,7 +1080,6 @@ function TaskQueueBanner() {
             <div className="tqueue-scroller" data-fade={fade ? "" : undefined}>
               <div id="tqueue-body" ref={body} className="tqueue-body">
                 {plan === null ? <OtherWork items={items} now={now} standalone /> : <PlanBlock plan={plan} now={now} items={items} />}
-                <ChildWork children={children} />
               </div>
             </div>
           </div>

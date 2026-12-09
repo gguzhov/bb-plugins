@@ -29,6 +29,12 @@ export interface PlanService {
   visible(threadId: string): Promise<{ plan: Plan; hideInMs: number | null } | null>;
   /** Stores `merge(current)` for a thread, in turn with every other write to it. */
   replace(threadId: string, merge: (current: Plan[]) => Plan[]): Promise<Plan[]>;
+  /**
+   * Changes the shown plan (the latest updated) without moving it: `change`
+   * returns the new plan or null for no change. Nothing is written when it
+   * is null or the result would not fit; true when it was written.
+   */
+  touch(threadId: string, change: (plan: Plan) => Plan | null): Promise<boolean>;
 }
 
 /** Stored value size the store refuses past (bb kv rows are capped at 256 KB). */
@@ -88,6 +94,20 @@ export function createPlanService(options: {
         await store.save(threadId, next.length === 0 ? null : { plans: next });
         onChange?.(threadId);
         return next;
+      });
+    },
+    touch(threadId, change) {
+      return serial(threadId, async () => {
+        const plans = await list(threadId);
+        const shown = visiblePlan(plans)?.plan;
+        const next = shown === undefined ? null : change(shown);
+        if (next === null) return false;
+        const value = { plans: plans.map((plan) => (plan === shown ? next : plan)) };
+        // shortcut: helpers that would push the thread's plans past the store's size are not written; trim old plans if it ever happens.
+        if (JSON.stringify(value).length > MAX_STORED_BYTES) return false;
+        await store.save(threadId, value);
+        onChange?.(threadId);
+        return true;
       });
     },
     async visible(threadId) {

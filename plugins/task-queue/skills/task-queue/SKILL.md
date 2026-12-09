@@ -20,7 +20,7 @@ one (`BB_THREAD_ID`); add `--thread <id>` for another.
 ```sh
 # create: epics of tickets; points, owner, criteria, desc, agent are optional; no codes needed
 bb task-queue plan '{"id":"v5","title":"Экраны v5","epics":[{"name":"Очередь 1: экраны","tickets":[{"title":"Карточка пациента","points":3,"owner":"Sonnet 5.5","criteria":6,"desc":"Карточка пациента с вкладками визитов и оплат; врач видит всё на одном экране."},{"title":"Справочники","points":2,"owner":"Lead: Fable 5.2","criteria":4,"desc":"Справочники врачей и услуг, правка без программиста."}]},{"name":"Очередь 2: выпуск","tickets":[{"title":"Выкладка","owner":"Haiku 5.5","desc":"Выпуск на сервер и проверка, что всё открывается."}]}]}'
-# in work, with who does it: the subagent's description as given at launch (or a child thread id thr_…)
+# in work, with who does it: the subagent's description as given at launch (or a subagent thread's id thr_…)
 bb task-queue plan '{"id":"v5","start":[{"ticket":"Карточка пациента","agent":"Карточка пациента: вкладки визитов"},"Справочники"]}'
 bb task-queue plan '{"id":"v5","assign":[{"ticket":"Выкладка","agent":"Карточка пациента: вкладки визитов"}]}'  # same agent, one more ticket
 bb task-queue plan '{"id":"v5","review":["Карточка пациента"]}'         # executor handed it in
@@ -101,11 +101,11 @@ bb task-queue plan clear [--id v5]                                      # delete
   (`lead` / `ведущий` alone reads `Lead`). The card prints it in full.
 - `desc`: one or two sentences in the user's language, on every ticket.
 - No codes anywhere: a ticket is called by its title. Name a subagent (its
-  `description` at launch) or child thread in plain words in the user's
+  `description` at launch) or subagent thread in plain words in the user's
   language — what it does: `Close button of the panel`, `PDF: pinch zoom`.
   Tie it to its tickets with `start`/`assign` and `agent` set to that same
-  description (compared without case and edge spaces; a child thread by its
-  `thr_…` id). A background command is tied the same way: `agent` = the
+  description (compared without case and edge spaces; a subagent thread
+  started with `bb thread spawn --parent-self` by its `thr_…` id or title). A background command is tied the same way: `agent` = the
   description the command was started with.
 - The card names agents itself, by launch order in the thread's history:
   the first launched is Neon (Russian «Неон»), then Glitch, Cipher …
@@ -115,9 +115,12 @@ bb task-queue plan clear [--id v5]                                      # delete
 - Tying order: the ticket's `agent`; then, for old plans, a ticket code at
   the start of the agent's name (`UX · Крестик`); then, when exactly one
   ticket is in work and exactly one agent is left, that agent is the
-  ticket's. Agents and commands tied to no ticket are listed at the bottom
-  of the open card ("Other background work · N", one row each, opened like a
-  ticket) and in the hint of the plan's state pill.
+  ticket's; anything still untied goes under the one ticket in work, of
+  several the one started last before the agent started, with none in work
+  the ticket handed in or accepted last. The place is kept on the ticket,
+  so tie agents explicitly when several tickets are in work. Every agent,
+  subagent thread and command, running or finished, stays listed under its
+  ticket in any state; with a plan there is no list of untied work.
 - Old plans whose fields sit in the title ("RH вместимость участка, 3 б.,
   Sonnet 5.5, 7 критериев") are read for display and figures when the
   ticket has no fields. New plans should use fields.

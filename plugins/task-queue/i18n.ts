@@ -66,8 +66,12 @@ export interface Dictionary {
   openWork: string;
   closeWork: string;
   backgroundWork: string;
-  childThreads: string;
-  childNeedsInput: string;
+  /** A subagent waits for the owner's answer. */
+  needsAnswer: string;
+  /** Link to a subagent's own thread. */
+  openThread: string;
+  /** Everyone who worked on a ticket: "3 subagents". */
+  helpersCount: (n: number) => string;
   moreQueued: (n: number) => string;
   acceptancePill: (pct: number) => string;
   ticksHint: string;
@@ -139,8 +143,9 @@ const EN: Dictionary = {
   openWork: "Show work",
   closeWork: "Hide work",
   backgroundWork: "Background work",
-  childThreads: "Child threads",
-  childNeedsInput: "Needs input",
+  needsAnswer: "Needs input",
+  openThread: "Open thread",
+  helpersCount: (n) => en(n, "subagent"),
   moreQueued: (n) => `${n} more queued`,
   acceptancePill: (pct) => `accepted ${pct}%`,
   ticksHint: "Each mark is a ticket, wider means more work: green accepted, blue in progress, yellow in review, red failed, grey queued",
@@ -216,8 +221,9 @@ const RU: Dictionary = {
   openWork: "Показать работу",
   closeWork: "Скрыть работу",
   backgroundWork: "Фоновая работа",
-  childThreads: "Дочерние треды",
-  childNeedsInput: "Нужен ответ",
+  needsAnswer: "Нужен ответ",
+  openThread: "Открыть тред",
+  helpersCount: (n) => `${n} ${plural(n, "субагент", "субагента", "субагентов")}`,
   moreQueued: (n) => `ещё ${n} в очереди`,
   acceptancePill: (pct) => `приёмка ${pct}%`,
   ticksHint: "Каждое деление — тикет, шире — больше работы: зелёный принят, синий в работе, жёлтый на приёмке, красный ошибка, серый в очереди",

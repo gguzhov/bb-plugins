@@ -39,6 +39,27 @@ export interface PlanStep {
   reviewAt?: number;
   /** When it became done. */
   doneAt?: number;
+  /** Everyone seen working on the ticket (subagents, subagent threads, commands); written by the card's server, never by an op. */
+  helpers?: Helper[];
+}
+
+/** A subagent, subagent thread or background command seen on a ticket, kept after it finished. */
+export interface Helper {
+  kind: "agent" | "thread" | "command" | "other";
+  id: string;
+  /** A second id of the same agent: bb names a running agent and its finished timeline row differently. */
+  alias?: string;
+  /** The card's name for it («Неон»). */
+  name?: string;
+  title: string;
+  status: "active" | "done" | "error" | "skipped";
+  /** A subagent thread that waits for the owner's answer. */
+  waiting?: boolean;
+  startedAt?: number;
+  endedAt?: number;
+  model?: string;
+  /** A subagent thread's address in bb. */
+  href?: string;
 }
 export interface PlanStage {
   /** Empty for a plan sent as one flat `steps` list. */
@@ -97,6 +118,8 @@ export const LIMITS = {
   steps: 100,
   /** Plans kept per thread; the least recently updated one goes first. */
   plansPerThread: 10,
+  /** Helpers kept per ticket; the oldest finished one goes first. */
+  helpers: 12,
 } as const;
 
 /** Realtime channel the server publishes `{ threadId }` on after a thread's plans changed. */
@@ -487,7 +510,7 @@ function buildStages(input: StageInput[], previous: Plan | null, restart: boolea
       if (kept === undefined) step.createdAt = now;
       // Read-only fields come from the plan as it was; the agent cannot set them.
       if (kept !== undefined) {
-        for (const key of ["code", "agent", "points", "owner", "desc", "criteria", "accepted", "rework", "createdAt", "startedAt", "reworkAt", "reviewAt", "doneAt"] as const) {
+        for (const key of ["code", "agent", "points", "owner", "desc", "criteria", "accepted", "rework", "createdAt", "startedAt", "reworkAt", "reviewAt", "doneAt", "helpers"] as const) {
           if (kept[key] !== undefined) (step as unknown as Record<string, unknown>)[key] = kept[key];
         }
       }
@@ -806,6 +829,25 @@ export function withMetrics(
 
 const STORED_NUMBERS = ["points", "criteria", "accepted", "rework", "createdAt", "startedAt", "reworkAt", "reviewAt", "doneAt"] as const;
 
+const HELPER_KINDS = ["agent", "thread", "command", "other"] as const;
+const HELPER_STATUSES = ["active", "done", "error", "skipped"] as const;
+
+/** One stored helper read loosely; null when its id, title, kind or status is missing. */
+function readHelper(value: unknown): Helper | null {
+  if (!isRecord(value) || typeof value.id !== "string" || typeof value.title !== "string") return null;
+  const kind = HELPER_KINDS.find((k) => k === value.kind);
+  const status = HELPER_STATUSES.find((k) => k === value.status);
+  if (kind === undefined || status === undefined) return null;
+  const helper: Helper = { kind, id: value.id, title: value.title, status };
+  for (const key of ["alias", "name", "model", "href"] as const) if (typeof value[key] === "string") helper[key] = value[key];
+  for (const key of ["startedAt", "endedAt"] as const) {
+    const v = value[key];
+    if (typeof v === "number" && Number.isFinite(v)) helper[key] = v;
+  }
+  if (value.waiting === true) helper.waiting = true;
+  return helper;
+}
+
 /** Stored plans read loosely: anything malformed is dropped, never thrown. */
 export function readStored(value: unknown): Plan[] {
   if (!isRecord(value) || !Array.isArray(value.plans)) return [];
@@ -827,6 +869,8 @@ export function readStored(value: unknown): Plan[] {
           const v = item[key];
           if (typeof v === "number" && Number.isFinite(v)) step[key] = v;
         }
+        const helpers = Array.isArray(item.helpers) ? item.helpers.map(readHelper).filter((h): h is Helper => h !== null) : [];
+        if (helpers.length > 0) step.helpers = helpers.slice(-LIMITS.helpers);
         steps.push(step);
       }
       stages.push({ name: typeof stage.name === "string" ? stage.name : "", steps });
