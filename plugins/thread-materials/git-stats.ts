@@ -15,22 +15,25 @@ export type GitChanges =
  | { kind: "not-git" }
  | { kind: "error"; message: string };
 
-export const GIT_COMMANDS = ["rev-parse", "symbolic-ref", "merge-base", "rev-list", "diff", "ls-files", "log", "hash-object", "for-each-ref"] as const;
+export const GIT_COMMANDS = ["rev-parse", "symbolic-ref", "merge-base", "rev-list", "diff", "ls-files", "log", "hash-object", "for-each-ref", "patch-id"] as const;
 export const UNTRACKED_FILE_LIMIT = 2000;
 export const UNTRACKED_BYTES_LIMIT = 1024 * 1024;
 const EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
 
+// A thread branch and the top-level thread it belongs to (a child thread's branch belongs to its root thread).
+export type ProjectBranch = { name: string; root: string };
 // branches: environment branches of the project's live threads; when given, the published block covers all of them.
-type Options = { timeoutMs?: number; untrackedLimit?: number; branches?: readonly string[] };
+type Options = { timeoutMs?: number; untrackedLimit?: number; branches?: readonly ProjectBranch[] };
 
-function git(cwd: string, args: string[], deadline: number): Promise<{ ok: boolean; out: string }> {
+function git(cwd: string, args: string[], deadline: number, input?: string): Promise<{ ok: boolean; out: string }> {
  if (!(GIT_COMMANDS as readonly string[]).includes(args[0])) throw new Error("git " + args[0] + " is not allowed");
  const timeout = Math.max(500, deadline - Date.now());
  return new Promise(resolve => {
   const child = execFile("git", ["-c", "core.quotepath=off", "--no-optional-locks", ...args], { cwd, timeout, maxBuffer: 64 * 1024 * 1024, env: { ...process.env, GIT_OPTIONAL_LOCKS: "0", LC_ALL: "C" } }, (error, stdout) => {
    resolve({ ok: !error, out: String(stdout) });
   });
-  child.stdin?.end();
+  child.stdin?.on("error", () => {});
+  child.stdin?.end(input);
  });
 }
 
@@ -115,19 +118,33 @@ async function readPublished(root: string, preferred: string, deadline: number):
  return { ref, commits: log.ok ? parseLog(log.out) : [] };
 }
 
-/** Environment branches of a project's live threads (not archived, with a branch), without repeats. */
-export function projectBranches(threads: readonly { archivedAt?: number | null; environmentBranchName?: string | null }[]): string[] {
- return [...new Set(threads.filter(t => !t.archivedAt && t.environmentBranchName).map(t => t.environmentBranchName!))];
+type ThreadRow = { id?: string; parentThreadId?: string | null; archivedAt?: number | null; environmentBranchName?: string | null };
+
+/** Branches of a project's live threads (not archived, with a branch), each with its top-level thread, without repeats. */
+export function projectBranches(threads: readonly ThreadRow[]): ProjectBranch[] {
+ const byId = new Map(threads.filter(t => t.id).map(t => [t.id!, t]));
+ const rootOf = (t: ThreadRow) => {
+  let cur = t;
+  for (let i = 0; i < 50 && cur.parentThreadId && byId.has(cur.parentThreadId); i++) cur = byId.get(cur.parentThreadId)!;
+  return cur.id ?? "";
+ };
+ const seen = new Map<string, ProjectBranch>();
+ for (const t of threads) {
+  if (t.archivedAt || !t.environmentBranchName) continue;
+  const entry = { name: t.environmentBranchName, root: rootOf(t) };
+  seen.set(entry.name + "\0" + entry.root, entry);
+ }
+ return [...seen.values()];
 }
 
 /** Reads every page of the project's threads; undefined when the list cannot be read, so the caller falls back to the thread's own branch. */
-export async function loadProjectBranches(list: (offset: number, limit: number) => Promise<readonly { archivedAt?: number | null; environmentBranchName?: string | null }[]>): Promise<string[] | undefined> {
- const all: { archivedAt?: number | null; environmentBranchName?: string | null }[] = [];
+export async function loadProjectBranches(list: (offset: number, limit: number) => Promise<readonly ThreadRow[]>): Promise<ProjectBranch[] | undefined> {
+ const all: ThreadRow[] = [];
  try {
   for (let page = 0; page < 10; page++) {
    const rows = await list(page * 200, 200);
    all.push(...rows);
-   if (rows.length < 200) return projectBranches(all);
+   if (rows.length < 200) break;
   }
   return projectBranches(all);
  } catch {
@@ -136,7 +153,7 @@ export async function loadProjectBranches(list: (offset: number, limit: number) 
 }
 
 type ProjectUnreleased = { added: number; removed: number; count: number; threads: number; commits: GitCommit[] };
-// Keyed by the base tip and every counted branch tip, so it is shared by all worktrees of the repository and recomputed only when one of them moves.
+// Keyed by the base tip, every counted branch tip and its root threads, so it is shared by all worktrees of the repository and recomputed only when one of them moves.
 const projectCache = new Map<string, Promise<ProjectUnreleased | null>>();
 
 async function inPool<T, R>(items: readonly T[], size: number, run: (item: T) => Promise<R>): Promise<R[]> {
@@ -146,8 +163,29 @@ async function inPool<T, R>(items: readonly T[], size: number, run: (item: T) =>
  return out;
 }
 
-/** Ordinary commits of the project's branches that the base branch does not have, by hash or by the same change under another hash. */
-async function projectUnreleased(root: string, baseRef: string, branches: readonly string[], current: { name: string; sha: string }, deadline: number): Promise<ProjectUnreleased | null> {
+type Candidate = { hash: string; short: string; at: string; subject: string; added: number; removed: number };
+
+/** `log --numstat --format=%x01%H%x09%h%x09%at%x09%s` -> commits in output order with their line counts. */
+export function parseCandidates(out: string): Candidate[] {
+ const list: Candidate[] = [];
+ for (const line of out.split("\n")) {
+  if (line.startsWith("\x01")) {
+   const [hash, short, at, ...rest] = line.slice(1).split("\t");
+   list.push({ hash: hash!, short: short!, at: at!, subject: rest.join("\t"), added: 0, removed: 0 });
+   continue;
+  }
+  const m = /^(-|\d+)\t(-|\d+)\t/.exec(line), c = list.at(-1);
+  if (m && c) { c.added += m[1] === "-" ? 0 : Number(m[1]); c.removed += m[2] === "-" ? 0 : Number(m[2]); }
+ }
+ return list;
+}
+
+/**
+ * Ordinary commits of the project's branches that the base branch does not have. A commit is released when the base has the same
+ * change (patch-id) or a commit with the same author time and subject (a transplant whose conflicts were resolved keeps both).
+ * The same rules merge copies of one change across branches (an executor's commit and its copy in the parent thread's branch).
+ */
+async function projectUnreleased(root: string, baseRef: string, branches: readonly ProjectBranch[], current: { name: string; sha: string }, deadline: number): Promise<ProjectUnreleased | null> {
  const [refs, baseTip] = await Promise.all([
   git(root, ["for-each-ref", "--format=%(objectname) %(refname)", "refs/heads/"], deadline),
   git(root, ["rev-parse", "--verify", "-q", baseRef + "^{commit}"], deadline),
@@ -159,32 +197,70 @@ async function projectUnreleased(root: string, baseRef: string, branches: readon
   const m = /^([0-9a-f]{40,64}) refs\/heads\/(.+)$/.exec(line);
   if (m) tips.set(m[2]!, m[1]!);
  }
- const named = new Map<string, string>();
- for (const b of branches) { const sha = tips.get(b); if (sha) named.set(b, sha); }
- if (current.sha) named.set(current.name, current.sha);
- const key = base + " " + [...named].map(([n, sha]) => n + "=" + sha).sort().join(" ");
+ // branch name -> tip and the top-level threads it counts for
+ const named = new Map<string, { sha: string; roots: Set<string> }>();
+ for (const b of branches) {
+  const sha = tips.get(b.name);
+  if (!sha) continue;
+  const entry = named.get(b.name) ?? { sha, roots: new Set<string>() };
+  entry.roots.add(b.root || "branch:" + b.name);
+  named.set(b.name, entry);
+ }
+ if (current.sha && !named.has(current.name)) named.set(current.name, { sha: current.sha, roots: new Set(["branch:" + current.name]) });
+ const key = base + " " + [...named].map(([n, e]) => n + "=" + e.sha + ":" + [...e.roots].sort().join(",")).sort().join(" ");
  const cached = projectCache.get(key);
  if (cached) return cached;
  const value = (async (): Promise<ProjectUnreleased | null> => {
-  const shas = [...new Set(named.values())];
-  // One symmetric range per branch: git matches its commits by content only against base commits after that branch's fork point.
+  const shas = [...new Set([...named.values()].map(e => e.sha))];
+  // One symmetric range per branch: git drops its commits whose change the base got after that branch's fork point.
   const lists = await inPool(shas, 8, sha => git(root, ["rev-list", "--cherry-pick", "--right-only", "--no-merges", base + "..." + sha], deadline));
   if (lists.some(l => !l.ok)) return null;
   const perSha = new Map(shas.map((sha, i) => [sha, lists[i]!.out.split("\n").filter(Boolean)]));
   const hashes = [...new Set([...perSha.values()].flat())];
-  const threads = [...named.values()].filter(sha => perSha.get(sha)!.length > 0).length;
   if (!hashes.length) return { added: 0, removed: 0, count: 0, threads: 0, commits: [] };
-  const [stat, log] = await Promise.all([
-   git(root, ["log", "--no-walk", "--no-show-signature", "--no-notes", "--numstat", "--format=", ...diffFlags, ...hashes, "--"], deadline),
-   git(root, ["log", "--no-walk=sorted", "--no-show-signature", "--no-notes", "--encoding=UTF-8", "-z", "--format=%h%x00%s", ...hashes, "--"], deadline),
-  ]); // no -n here: it turns --no-walk back into a history walk
-  if (!stat.ok || !log.ok) return null;
-  let added = 0, removed = 0;
-  for (const line of stat.out.split("\n")) {
-   const m = /^(-|\d+)\t(-|\d+)\t/.exec(line);
-   if (m) { added += m[1] === "-" ? 0 : Number(m[1]); removed += m[2] === "-" ? 0 : Number(m[2]); }
-  }
-  return { added, removed, count: hashes.length, threads, commits: parseLog(log.out).slice(0, 3) };
+  // no -n with --no-walk: it turns the list back into a history walk
+  const [info, patch] = await Promise.all([
+   git(root, ["log", "--no-walk=sorted", "--no-show-signature", "--no-notes", "--encoding=UTF-8", "--numstat", "--format=%x01%H%x09%h%x09%at%x09%s", ...diffFlags, ...hashes, "--"], deadline),
+   git(root, ["log", "--no-walk", "--no-show-signature", "--no-notes", "-p", "--format=commit %H", ...diffFlags, ...hashes, "--"], deadline),
+  ]);
+  if (!info.ok || !patch.ok) return null;
+  const candidates = parseCandidates(info.out);
+  const ids = await git(root, ["patch-id", "--stable"], deadline, patch.out);
+  if (!ids.ok || !candidates.length) return null;
+  const patchOf = new Map<string, string>();
+  for (const line of ids.out.split("\n")) { const [id, hash] = line.split(" "); if (id && hash) patchOf.set(hash, id); }
+  // Author time + subject of base commits since the oldest candidate; a transplant is committed no earlier than it was authored.
+  const since = Math.min(...candidates.map(c => Number(c.at) || 0));
+  const baseLog = await git(root, ["log", "--no-merges", "--no-show-signature", "--no-notes", "--encoding=UTF-8", "--format=%at%x09%s", "--since=" + new Date(since * 1000).toISOString(), base, "--"], deadline);
+  if (!baseLog.ok) return null;
+  const inBase = new Set(baseLog.out.split("\n").filter(Boolean));
+  // Group copies of one change: union by patch-id or by author time + subject.
+  const parent = candidates.map((_, i) => i);
+  const find = (i: number): number => parent[i] === i ? i : (parent[i] = find(parent[i]!));
+  const firstBy = new Map<string, number>();
+  candidates.forEach((c, i) => {
+   for (const k of [patchOf.has(c.hash) ? "p:" + patchOf.get(c.hash) : "", "a:" + c.at + "\t" + c.subject]) {
+    if (!k) continue;
+    const j = firstBy.get(k);
+    if (j === undefined) firstBy.set(k, i); else parent[find(i)] = find(j);
+   }
+  });
+  const released = new Set<number>();
+  candidates.forEach((c, i) => { if (inBase.has(c.at + "\t" + c.subject)) released.add(find(i)); });
+  // Candidates come newest first, so the first member of a group stands for it.
+  const kept: Candidate[] = [], live = new Set<string>(), groups = new Set<number>();
+  candidates.forEach((c, i) => {
+   const g = find(i);
+   if (released.has(g)) return;
+   live.add(c.hash);
+   if (!groups.has(g)) { groups.add(g); kept.push(c); }
+  });
+  const roots = new Set<string>();
+  for (const e of named.values()) if (perSha.get(e.sha)!.some(h => live.has(h))) for (const r of e.roots) roots.add(r);
+  return {
+   added: kept.reduce((s, c) => s + c.added, 0), removed: kept.reduce((s, c) => s + c.removed, 0),
+   count: kept.length, threads: roots.size, commits: kept.slice(0, 3).map(c => ({ hash: c.short, subject: c.subject.slice(0, 240) })),
+  };
  })();
  if (projectCache.size >= 20) projectCache.delete(projectCache.keys().next().value!);
  projectCache.set(key, value);

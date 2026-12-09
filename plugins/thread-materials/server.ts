@@ -96,7 +96,7 @@ export default function plugin(bb:BbPluginApi){
   if(!env?.path||!env.hostId)return {kind:"no-env" as const};
   const key=env.hostId+":"+env.path,cached=gitCache.get(key);
   if(cached&&cached.expires>Date.now())return cached.value;
-  // Branches of the project's live threads: the published block is the same in every thread of the project.
+  // Branches of the project's live threads with their top-level threads: the published block is the same in every thread of the project.
   const branches=thread.projectId?await loadProjectBranches((offset,limit)=>bb.sdk.threads.list({projectId:thread.projectId!,archived:false,limit,offset})):undefined;
   const value=host.call("gitChanges",{path:env.path,...(branches?{branches}:{})},{hostId:env.hostId,timeoutMs:15000}).catch(error=>({kind:"error" as const,message:error instanceof Error?error.message:String(error)}));
   if(gitCache.size>=50)gitCache.delete(gitCache.keys().next().value!);

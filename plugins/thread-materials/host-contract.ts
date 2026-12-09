@@ -12,7 +12,7 @@ export const gitChangesSchema = z.discriminatedUnion("kind", [
 
 export const hostContract = defineRpcContract({
  gitChanges: {
-  input: z.object({ path: z.string().min(1).max(4096), branches: z.array(z.string().min(1).max(255)).max(2000).optional() }).strict(),
+  input: z.object({ path: z.string().min(1).max(4096), branches: z.array(z.object({ name: z.string().min(1).max(255), root: z.string().max(255) }).strict()).max(2000).optional() }).strict(),
   output: gitChangesSchema,
   experimental_retryable: true,
  },
