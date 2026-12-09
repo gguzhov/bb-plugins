@@ -175,41 +175,47 @@ test("recent history is bounded and an unborn branch reports no commits", async 
  assert.equal(history?.at(-1)?.subject, "commit 2");
 });
 
-test("published first-parent history and totals use only the last three remote commits", async () => {
+const tip = (w: string, rev: string) => sh(w, "rev-parse", "--short", rev).trim();
+
+test("thread branch with nothing on top of the base shows +0 -0 and the latest published commits", async () => {
  const w = repo();
+ sh(w, "checkout", "-q", "-b", "bb/work", "--track", "origin/main");
+ const r = await ok(w);
+ assert.deepEqual(r.published, { ref: "origin/main", added: 0, removed: 0, unreleased: false, commits: [{ hash: tip(w, "origin/main"), subject: "init" }] });
+});
+
+test("own commits and a local edit are counted against the base; after publishing the counts return to zero", async () => {
+ const w = repo();
+ sh(w, "checkout", "-q", "-b", "bb/work", "--track", "origin/main");
  writeFileSync(join(w, "a.txt"), lines(10).replace("line 2\n", "rewritten\n") + "one\ntwo\n");
  sh(w, "commit", "-q", "-am", "bug: Переписать строку");
- unlinkSync(join(w, "b.txt"));
- sh(w, "commit", "-q", "-am", "docs: Удалить старый файл");
  writeFileSync(join(w, "c.txt"), "new\n");
  sh(w, "add", "c.txt");
  sh(w, "commit", "-q", "-m", "фича: Добавить файл");
- sh(w, "push", "-q", "origin", "main");
- sh(w, "checkout", "-q", "-b", "bb/work", "--track", "origin/main");
- sh(w, "commit", "-q", "--allow-empty", "-m", "never published");
- writeFileSync(join(w, "untracked.txt"), lines(20));
+ unlinkSync(join(w, "b.txt"));
+ const mb = sh(w, "merge-base", "HEAD", "origin/main").trim();
+ const stat = sh(w, "diff", "--shortstat", mb);
  const r = await ok(w);
- assert.equal(r.branch, "bb/work");
- assert.deepEqual(r.published, {
-  ref: "origin/main", added: 4, removed: 6,
-  commits: [
-   { hash: sh(w, "rev-parse", "--short", "origin/main").trim(), subject: "фича: Добавить файл" },
-   { hash: sh(w, "rev-parse", "--short", "origin/main^").trim(), subject: "docs: Удалить старый файл" },
-   { hash: sh(w, "rev-parse", "--short", "origin/main^^").trim(), subject: "bug: Переписать строку" },
-  ],
- });
- assert.equal(r.recentCommits?.[0]?.subject, "never published");
+ assert.deepEqual([r.published?.added, r.published?.removed, r.published?.unreleased], [Number(/(\d+) insertion/.exec(stat)![1]), Number(/(\d+) deletion/.exec(stat)![1]), true]);
+ assert.deepEqual(r.published?.commits.map(c => c.subject), ["фича: Добавить файл", "bug: Переписать строку"]);
+
+ sh(w, "commit", "-q", "-am", "docs: Удалить файл");
+ sh(w, "push", "-q", "origin", "HEAD:main");
+ sh(w, "fetch", "-q", "origin");
+ const after = await ok(w);
+ assert.deepEqual([after.published?.added, after.published?.removed, after.published?.unreleased], [0, 0, false]);
+ assert.deepEqual(after.published?.commits.map(c => c.subject), ["docs: Удалить файл", "фича: Добавить файл", "bug: Переписать строку"]);
 });
 
-test("published default works without an upstream or symbolic origin/HEAD and counts a root commit", async () => {
+test("published default works without an upstream or symbolic origin/HEAD; its counts are unknown", async () => {
  const w = repo();
  sh(w, "checkout", "-q", "-b", "local-only");
  const r = await ok(w);
  assert.equal(r.published?.ref, "origin/main");
- assert.deepEqual([r.published?.added, r.published?.removed, r.published?.commits.length], [16, 0, 1]);
+ assert.deepEqual([r.published?.added, r.published?.removed, r.published?.commits.length], [null, null, 1]);
 });
 
-test("a shallow published branch still has history, but its incomplete range has no totals", async () => {
+test("a shallow clone still shows the published tip and zero counts", async () => {
  const w = repo();
  sh(w, "commit", "-q", "--allow-empty", "-m", "tip");
  sh(w, "push", "-q", "origin", "main");
@@ -219,5 +225,5 @@ test("a shallow published branch still has history, but its incomplete range has
  sh(root, "clone", "-q", "--depth", "1", `file://${origin}`, "shallow");
  const r = await ok(join(root, "shallow"));
  assert.equal(r.published?.commits[0]?.subject, "tip");
- assert.deepEqual([r.published?.added, r.published?.removed], [null, null]);
+ assert.deepEqual([r.published?.added, r.published?.removed], [0, 0]);
 });

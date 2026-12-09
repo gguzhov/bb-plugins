@@ -118,7 +118,7 @@ function GitDetails({ git, t }: { git: GitState; t: Dict }) {
   { value: published.removed, sign: "−", label: t.publishedRemoved, tone: "del" },
  ];
  return <div className="tm-published-git">
-  <p className="tm-published-ref"><Icon name="GitBranch" aria-hidden /><code dir="ltr">{published.ref}</code></p>
+  <p className="tm-published-ref"><Icon name="GitBranch" aria-hidden /><code dir="ltr">{published.ref}</code><span className="tm-published-state">{published.unreleased ? t.publishedPending : t.publishedSynced}</span></p>
   <p className="tm-published-lines">
    {counts.map(({ value, sign, label, tone }) => <span key={sign} className={value === null ? "tm-git-unknown" : "tm-git-" + tone}>
     <span className="sr-only">{label + ": " + (value ?? t.publishedCountUnavailable)}</span>

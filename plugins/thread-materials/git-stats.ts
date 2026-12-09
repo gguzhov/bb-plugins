@@ -6,7 +6,8 @@ import { open, lstat } from "node:fs/promises";
 import { join } from "node:path";
 
 export type GitCommit = { hash: string; subject: string };
-export type PublishedGit = { ref: string; added: number | null; removed: number | null; commits: GitCommit[] };
+// ref: the base branch on GitHub; counts and commits are what the thread has on top of it (or, when nothing, the latest published commits).
+export type PublishedGit = { ref: string; added: number | null; removed: number | null; commits: GitCommit[]; unreleased: boolean };
 export type FileCount = { path: string; added: number | null; removed: number | null };
 export type GitChanges =
  | { kind: "ok"; branch: string; base: "upstream" | "merge-base" | "head"; baseRef: string | null; added: number; removed: number; files: number; uncommitted: { added: number; removed: number; files: number }; unpushedCommits: number; truncated: boolean; elapsedMs: number; top?: FileCount[]; recentCommits?: GitCommit[]; published?: PublishedGit }
@@ -89,7 +90,15 @@ async function resolveRef(root: string, ref: string, deadline: number): Promise<
  return result.ok ? result.out.trim() : "";
 }
 
-async function readPublished(root: string, preferred: string, deadline: number): Promise<PublishedGit | undefined> {
+const parseLog = (out: string): GitCommit[] => {
+ const commits: GitCommit[] = [];
+ const fields = out.split("\0");
+ for (let i = 0; i + 1 < fields.length; i += 2) if (fields[i]) commits.push({ hash: fields[i]!, subject: fields[i + 1]!.slice(0, 240) });
+ return commits;
+};
+
+/** The base branch on GitHub (full ref) and its latest three commits. */
+async function readPublished(root: string, preferred: string, deadline: number): Promise<{ ref: string; commits: GitCommit[] } | undefined> {
  let ref = preferred;
  if (!publishedRef(ref)) {
   // Some clones do not have a symbolic origin/HEAD yet.
@@ -99,33 +108,9 @@ async function readPublished(root: string, preferred: string, deadline: number):
   }
  }
  if (!publishedRef(ref)) return;
-
  const log = await git(root, ["log", "--first-parent", "--no-show-signature", "--no-notes", "--encoding=UTF-8",
-  "-z", "-n", "3", "--format=%H%x00%h%x00%P%x00%s", ref, "--"], deadline);
- const published: PublishedGit = { ref: ref.slice(remoteRefPrefix.length), added: null, removed: null, commits: [] };
- if (!log.ok) return published;
- const fields = log.out.split("\0");
- const tip = fields[0];
- let parent: string | undefined;
- for (let i = 0; i + 3 < fields.length; i += 4) {
-  published.commits.push({ hash: fields[i + 1]!, subject: fields[i + 3]!.slice(0, 240) });
-  parent = fields[i + 2]!.split(" ")[0];
- }
- if (!tip || parent === undefined) return published;
- if (!parent) {
-  // Shallow history also reports a parentless boundary. Do not count it as a new tree.
-  const shallow = await git(root, ["rev-parse", "--is-shallow-repository"], deadline);
-  if (!shallow.ok || shallow.out.trim() !== "false") return published;
-  const empty = await git(root, ["hash-object", "-t", "tree", "--stdin"], deadline);
-  if (!empty.ok || !empty.out.trim()) return published;
-  parent = empty.out.trim();
- }
- const diff = await git(root, ["diff", "--shortstat", ...diffFlags, parent, tip, "--"], deadline);
- if (diff.ok) {
-  published.added = Number(diff.out.match(/(\d+) insertions?/)?.[1] ?? 0);
-  published.removed = Number(diff.out.match(/(\d+) deletions?/)?.[1] ?? 0);
- }
- return published;
+  "-z", "-n", "3", "--format=%h%x00%s", ref, "--"], deadline);
+ return { ref, commits: log.ok ? parseLog(log.out) : [] };
 }
 
 export async function gitChanges(cwd: string, options: Options = {}): Promise<GitChanges> {
@@ -154,21 +139,19 @@ export async function gitChanges(cwd: string, options: Options = {}): Promise<Gi
  }
 
  // Final state of the working folder (index + work tree) against the base: a file changed in a commit and again on disk counts once.
- const [total, uncommitted, untrackedList, commits, history, published] = await Promise.all([
+ const [total, uncommitted, untrackedList, commits, history, publishedBase, ahead] = await Promise.all([
   git(root, ["diff", "--numstat", "-z", "--no-renames", "--no-ext-diff", "--no-textconv", baseSha], deadline),
   hasHead ? git(root, ["diff", "--numstat", "-z", "--no-renames", "--no-ext-diff", "--no-textconv", "HEAD"], deadline) : Promise.resolve({ ok: true, out: "" }),
   git(root, ["ls-files", "--others", "--exclude-standard", "-z"], deadline),
   hasHead && baseSha !== head.out.trim() ? git(root, ["rev-list", "--count", baseSha + "..HEAD"], deadline) : Promise.resolve({ ok: true, out: "0" }),
   hasHead ? git(root, ["log", "--no-show-signature", "--no-notes", "--encoding=UTF-8", "-z", "-n", "20", "--format=%h%x00%s", head.out.trim(), "--"], deadline) : Promise.resolve({ ok: true, out: "" }),
   readPublished(root, compareRef, deadline),
+  hasHead && baseSha !== head.out.trim() ? git(root, ["log", "--no-show-signature", "--no-notes", "--encoding=UTF-8", "-z", "-n", "3", "--format=%h%x00%s", baseSha + "..HEAD", "--"], deadline) : Promise.resolve({ ok: true, out: "" }),
  ]);
  if (!total.ok || !untrackedList.ok) return { kind: "error", message: Date.now() >= deadline ? "git did not answer in time" : "git diff failed" };
  const recentCommits: GitCommit[] = [];
  if (history.ok) {
-  const fields = history.out.split("\0");
-  for (let i = 0; i + 1 < fields.length; i += 2) {
-   if (fields[i]) recentCommits.push({ hash: fields[i]!, subject: fields[i + 1]!.slice(0, 240) });
-  }
+  recentCommits.push(...parseLog(history.out));
  }
  const tracked = parseNumstat(total.out);
  const local = parseNumstat(uncommitted.out);
@@ -179,6 +162,14 @@ export async function gitChanges(cwd: string, options: Options = {}): Promise<Gi
  const newLines = lines.reduce<number>((s, n) => s + (n ?? 0), 0);
  const t = sum(tracked), u = sum(local);
  const files = new Set([...tracked.keys(), ...counted]).size;
+ const own = ahead.ok ? parseLog(ahead.out) : [];
+ // shortcut: counts are from the thread's own base; if the base branch is another ref than that base (local upstream), they are unknown.
+ const sameBase = !!publishedBase && publishedBase.ref === compareRef && base !== "head";
+ const published: PublishedGit | undefined = publishedBase && {
+  ref: publishedBase.ref.slice(remoteRefPrefix.length),
+  added: sameBase ? t.added + newLines : null, removed: sameBase ? t.removed : null,
+  commits: own.length ? own : publishedBase.commits, unreleased: own.length > 0 || files > 0,
+ };
  return {
   kind: "ok", branch, base, baseRef,
   added: t.added + newLines, removed: t.removed, files,
