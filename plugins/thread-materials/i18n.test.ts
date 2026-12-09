@@ -45,3 +45,11 @@ test("English executor names follow the same launch order as the shared Russian 
  assert.equal(displayAgentName("Неон", 1, "ru"), "Неон");
  assert.equal(displayAgentName(undefined, 3, "en"), undefined);
 });
+
+test("project label: commit and thread counts with plural forms", () => {
+ assert.equal(DICT.ru.publishedProject(71, 16), "Не выпущено: 71 коммит в 16 тредах");
+ assert.equal(DICT.ru.publishedProject(3, 1), "Не выпущено: 3 коммита в 1 треде");
+ assert.equal(DICT.ru.publishedProject(12, 21), "Не выпущено: 12 коммитов в 21 треде");
+ assert.equal(DICT.en.publishedProject(1, 1), "Not released: 1 commit in 1 thread");
+ assert.equal(DICT.en.publishedProject(5, 2), "Not released: 5 commits in 2 threads");
+});

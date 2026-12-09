@@ -227,3 +227,81 @@ test("a shallow clone still shows the published tip and zero counts", async () =
  assert.equal(r.published?.commits[0]?.subject, "tip");
  assert.deepEqual([r.published?.added, r.published?.removed], [0, 0]);
 });
+
+import { loadProjectBranches, projectBranches } from "./git-stats.ts";
+
+/** Base repo plus two thread worktrees on bb/one and bb/two, as bb lays them out. */
+function project() {
+ const w = repo();
+ const add = (branch: string) => {
+  const dir = w + "-" + branch.replace("/", "-");
+  sh(w, "worktree", "add", "-q", "--track", "-b", branch, dir, "origin/main");
+  return dir;
+ };
+ const one = add("bb/one"), two = add("bb/two");
+ writeFileSync(join(one, "one.txt"), lines(4));
+ sh(one, "add", "one.txt"); sh(one, "commit", "-q", "-m", "фича: Первый тред");
+ writeFileSync(join(two, "a.txt"), lines(10).replace("line 3\n", "three\n"));
+ sh(two, "commit", "-q", "-am", "bug: Второй тред");
+ writeFileSync(join(two, "two.txt"), lines(2));
+ sh(two, "add", "two.txt"); sh(two, "commit", "-q", "-m", "ui: Второй тред ещё");
+ return { w, one, two };
+}
+// Test commits share one second, so the order among them is not fixed: compare subjects as a set.
+const view = (r: Awaited<ReturnType<typeof ok>>) => ({ ...r.published, commits: r.published?.commits.map(c => c.subject).sort() });
+
+test("project block: two thread worktrees show the same counts, label and commits", async () => {
+ const { one, two } = project();
+ writeFileSync(join(one, "draft.md"), lines(50)); // uncommitted work stays out of the project block
+ const branches = ["bb/one", "bb/two"];
+ const a = await gitChanges(one, { branches }), b = await gitChanges(two, { branches });
+ assert.ok(a.kind === "ok" && b.kind === "ok");
+ assert.deepEqual(view(a), view(b));
+ assert.deepEqual(view(a), { ref: "origin/main", added: 4 + 1 + 2, removed: 1, unreleased: true, project: { commits: 3, threads: 2 }, commits: ["bug: Второй тред", "ui: Второй тред ещё", "фича: Первый тред"] });
+});
+
+test("project block: a commit released under another hash is not counted", async () => {
+ const { w, one, two } = project();
+ sh(w, "cherry-pick", sh(two, "rev-parse", "HEAD~1").trim());
+ sh(w, "push", "-q", "origin", "main");
+ const r = await gitChanges(one, { branches: ["bb/one", "bb/two"] });
+ assert.ok(r.kind === "ok");
+ assert.deepEqual(view(r), { ref: "origin/main", added: 4 + 2, removed: 0, unreleased: true, project: { commits: 2, threads: 2 }, commits: ["ui: Второй тред ещё", "фича: Первый тред"] });
+});
+
+test("project block: after both branches are merged into the base it is +0 -0 with the latest published commits", async () => {
+ const { w, one } = project();
+ sh(w, "merge", "-q", "--no-edit", "--no-ff", "bb/one");
+ sh(w, "merge", "-q", "--no-edit", "--no-ff", "bb/two");
+ sh(w, "push", "-q", "origin", "main");
+ const r = await gitChanges(one, { branches: ["bb/one", "bb/two"] });
+ assert.ok(r.kind === "ok");
+ assert.deepEqual([r.published?.added, r.published?.removed, r.published?.unreleased, r.published?.project], [0, 0, false, { commits: 0, threads: 0 }]);
+ assert.deepEqual(r.published?.commits, parseLogShort(w));
+});
+const parseLogShort = (w: string) => sh(w, "log", "--first-parent", "-n", "3", "--format=%h%x09%s", "origin/main").trim().split("\n").map(l => { const [hash, subject] = l.split("\t"); return { hash: hash!, subject: subject! }; });
+
+test("project branches: archived threads and threads without a branch are left out", async () => {
+ assert.deepEqual(projectBranches([
+  { archivedAt: null, environmentBranchName: "bb/one" },
+  { archivedAt: 1700000000000, environmentBranchName: "bb/two" },
+  { archivedAt: null, environmentBranchName: null },
+  { archivedAt: null, environmentBranchName: "bb/one" },
+ ]), ["bb/one"]);
+ const { one } = project();
+ const r = await gitChanges(one, { branches: ["bb/one", "bb/missing"] });
+ assert.deepEqual(r.kind === "ok" && r.published?.project, { commits: 1, threads: 1 });
+});
+
+test("project branches: an unreadable thread list falls back to the thread's own branch", async () => {
+ assert.equal(await loadProjectBranches(async () => { throw new Error("no access"); }), undefined);
+ const pages: number[] = [];
+ const all = await loadProjectBranches(async offset => { pages.push(offset); return offset === 0 ? Array.from({ length: 200 }, (_, i) => ({ archivedAt: null, environmentBranchName: "bb/" + i })) : [{ archivedAt: null, environmentBranchName: "bb/last" }]; });
+ assert.deepEqual([pages, all?.length, all?.at(-1)], [[0, 200], 201, "bb/last"]);
+ const { one } = project();
+ writeFileSync(join(one, "draft.md"), lines(5));
+ const r = await gitChanges(one, { branches: undefined });
+ assert.ok(r.kind === "ok");
+ assert.equal(r.published?.project, undefined);
+ assert.deepEqual([r.published?.added, r.published?.removed, r.published?.unreleased, r.published?.commits.map(c => c.subject)], [9, 0, true, ["фича: Первый тред"]]);
+});

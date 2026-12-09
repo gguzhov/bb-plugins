@@ -5,6 +5,7 @@ import { changeDisposition, projectDispositions, type Dispositions } from "./dis
 import { SERVER_TEXT, resolveLang, type Lang } from "./i18n";
 import { executorDeleteAction, visibleExecutors, AGENT_EVENT_TYPES, applyActions, applyEvents, deriveSubagents, emptyLog, ticketsFromPlans, sortExecutors, threadState, resolveModel, type Action, type AgentLog, type Executor, type PlanTicket, type ThreadEvent } from "./agents";
 import { hostContract, gitChangesSchema } from "./host-contract";
+import { loadProjectBranches } from "./git-stats";
 import { agentName, ordinals } from "./agent-names";
 import { readEventPage } from "./event-page";
 const threadIdSchema=z.string().regex(/^thr_[a-z0-9]+$/);
@@ -95,7 +96,9 @@ export default function plugin(bb:BbPluginApi){
   if(!env?.path||!env.hostId)return {kind:"no-env" as const};
   const key=env.hostId+":"+env.path,cached=gitCache.get(key);
   if(cached&&cached.expires>Date.now())return cached.value;
-  const value=host.call("gitChanges",{path:env.path},{hostId:env.hostId,timeoutMs:15000}).catch(error=>({kind:"error" as const,message:error instanceof Error?error.message:String(error)}));
+  // Branches of the project's live threads: the published block is the same in every thread of the project.
+  const branches=thread.projectId?await loadProjectBranches((offset,limit)=>bb.sdk.threads.list({projectId:thread.projectId!,archived:false,limit,offset})):undefined;
+  const value=host.call("gitChanges",{path:env.path,...(branches?{branches}:{})},{hostId:env.hostId,timeoutMs:15000}).catch(error=>({kind:"error" as const,message:error instanceof Error?error.message:String(error)}));
   if(gitCache.size>=50)gitCache.delete(gitCache.keys().next().value!);
   gitCache.set(key,{expires:Date.now()+5000,value});return value;
  }

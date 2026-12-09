@@ -7,19 +7,21 @@ import { join } from "node:path";
 
 export type GitCommit = { hash: string; subject: string };
 // ref: the base branch on GitHub; counts and commits are what the thread has on top of it (or, when nothing, the latest published commits).
-export type PublishedGit = { ref: string; added: number | null; removed: number | null; commits: GitCommit[]; unreleased: boolean };
+// project: set when the counts cover every live thread branch of the bb project, not only this thread.
+export type PublishedGit = { ref: string; added: number | null; removed: number | null; commits: GitCommit[]; unreleased: boolean; project?: { commits: number; threads: number } };
 export type FileCount = { path: string; added: number | null; removed: number | null };
 export type GitChanges =
  | { kind: "ok"; branch: string; base: "upstream" | "merge-base" | "head"; baseRef: string | null; added: number; removed: number; files: number; uncommitted: { added: number; removed: number; files: number }; unpushedCommits: number; truncated: boolean; elapsedMs: number; top?: FileCount[]; recentCommits?: GitCommit[]; published?: PublishedGit }
  | { kind: "not-git" }
  | { kind: "error"; message: string };
 
-export const GIT_COMMANDS = ["rev-parse", "symbolic-ref", "merge-base", "rev-list", "diff", "ls-files", "log", "hash-object"] as const;
+export const GIT_COMMANDS = ["rev-parse", "symbolic-ref", "merge-base", "rev-list", "diff", "ls-files", "log", "hash-object", "for-each-ref"] as const;
 export const UNTRACKED_FILE_LIMIT = 2000;
 export const UNTRACKED_BYTES_LIMIT = 1024 * 1024;
 const EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
 
-type Options = { timeoutMs?: number; untrackedLimit?: number };
+// branches: environment branches of the project's live threads; when given, the published block covers all of them.
+type Options = { timeoutMs?: number; untrackedLimit?: number; branches?: readonly string[] };
 
 function git(cwd: string, args: string[], deadline: number): Promise<{ ok: boolean; out: string }> {
  if (!(GIT_COMMANDS as readonly string[]).includes(args[0])) throw new Error("git " + args[0] + " is not allowed");
@@ -113,6 +115,83 @@ async function readPublished(root: string, preferred: string, deadline: number):
  return { ref, commits: log.ok ? parseLog(log.out) : [] };
 }
 
+/** Environment branches of a project's live threads (not archived, with a branch), without repeats. */
+export function projectBranches(threads: readonly { archivedAt?: number | null; environmentBranchName?: string | null }[]): string[] {
+ return [...new Set(threads.filter(t => !t.archivedAt && t.environmentBranchName).map(t => t.environmentBranchName!))];
+}
+
+/** Reads every page of the project's threads; undefined when the list cannot be read, so the caller falls back to the thread's own branch. */
+export async function loadProjectBranches(list: (offset: number, limit: number) => Promise<readonly { archivedAt?: number | null; environmentBranchName?: string | null }[]>): Promise<string[] | undefined> {
+ const all: { archivedAt?: number | null; environmentBranchName?: string | null }[] = [];
+ try {
+  for (let page = 0; page < 10; page++) {
+   const rows = await list(page * 200, 200);
+   all.push(...rows);
+   if (rows.length < 200) return projectBranches(all);
+  }
+  return projectBranches(all);
+ } catch {
+  return undefined;
+ }
+}
+
+type ProjectUnreleased = { added: number; removed: number; count: number; threads: number; commits: GitCommit[] };
+// Keyed by the base tip and every counted branch tip, so it is shared by all worktrees of the repository and recomputed only when one of them moves.
+const projectCache = new Map<string, Promise<ProjectUnreleased | null>>();
+
+async function inPool<T, R>(items: readonly T[], size: number, run: (item: T) => Promise<R>): Promise<R[]> {
+ const out: R[] = new Array(items.length);
+ let next = 0;
+ await Promise.all(Array.from({ length: Math.min(size, items.length) }, async () => { while (next < items.length) { const i = next++; out[i] = await run(items[i]!); } }));
+ return out;
+}
+
+/** Ordinary commits of the project's branches that the base branch does not have, by hash or by the same change under another hash. */
+async function projectUnreleased(root: string, baseRef: string, branches: readonly string[], current: { name: string; sha: string }, deadline: number): Promise<ProjectUnreleased | null> {
+ const [refs, baseTip] = await Promise.all([
+  git(root, ["for-each-ref", "--format=%(objectname) %(refname)", "refs/heads/"], deadline),
+  git(root, ["rev-parse", "--verify", "-q", baseRef + "^{commit}"], deadline),
+ ]);
+ if (!refs.ok || !baseTip.ok || !baseTip.out.trim()) return null;
+ const base = baseTip.out.trim();
+ const tips = new Map<string, string>();
+ for (const line of refs.out.split("\n")) {
+  const m = /^([0-9a-f]{40,64}) refs\/heads\/(.+)$/.exec(line);
+  if (m) tips.set(m[2]!, m[1]!);
+ }
+ const named = new Map<string, string>();
+ for (const b of branches) { const sha = tips.get(b); if (sha) named.set(b, sha); }
+ if (current.sha) named.set(current.name, current.sha);
+ const key = base + " " + [...named].map(([n, sha]) => n + "=" + sha).sort().join(" ");
+ const cached = projectCache.get(key);
+ if (cached) return cached;
+ const value = (async (): Promise<ProjectUnreleased | null> => {
+  const shas = [...new Set(named.values())];
+  // One symmetric range per branch: git matches its commits by content only against base commits after that branch's fork point.
+  const lists = await inPool(shas, 8, sha => git(root, ["rev-list", "--cherry-pick", "--right-only", "--no-merges", base + "..." + sha], deadline));
+  if (lists.some(l => !l.ok)) return null;
+  const perSha = new Map(shas.map((sha, i) => [sha, lists[i]!.out.split("\n").filter(Boolean)]));
+  const hashes = [...new Set([...perSha.values()].flat())];
+  const threads = [...named.values()].filter(sha => perSha.get(sha)!.length > 0).length;
+  if (!hashes.length) return { added: 0, removed: 0, count: 0, threads: 0, commits: [] };
+  const [stat, log] = await Promise.all([
+   git(root, ["log", "--no-walk", "--no-show-signature", "--no-notes", "--numstat", "--format=", ...diffFlags, ...hashes, "--"], deadline),
+   git(root, ["log", "--no-walk=sorted", "--no-show-signature", "--no-notes", "--encoding=UTF-8", "-z", "--format=%h%x00%s", ...hashes, "--"], deadline),
+  ]); // no -n here: it turns --no-walk back into a history walk
+  if (!stat.ok || !log.ok) return null;
+  let added = 0, removed = 0;
+  for (const line of stat.out.split("\n")) {
+   const m = /^(-|\d+)\t(-|\d+)\t/.exec(line);
+   if (m) { added += m[1] === "-" ? 0 : Number(m[1]); removed += m[2] === "-" ? 0 : Number(m[2]); }
+  }
+  return { added, removed, count: hashes.length, threads, commits: parseLog(log.out).slice(0, 3) };
+ })();
+ if (projectCache.size >= 20) projectCache.delete(projectCache.keys().next().value!);
+ projectCache.set(key, value);
+ value.then(r => { if (!r) projectCache.delete(key); }, () => projectCache.delete(key));
+ return value;
+}
+
 export async function gitChanges(cwd: string, options: Options = {}): Promise<GitChanges> {
  const started = Date.now();
  const deadline = started + (options.timeoutMs ?? 10000);
@@ -165,11 +244,19 @@ export async function gitChanges(cwd: string, options: Options = {}): Promise<Gi
  const own = ahead.ok ? parseLog(ahead.out) : [];
  // shortcut: counts are from the thread's own base; if the base branch is another ref than that base (local upstream), they are unknown.
  const sameBase = !!publishedBase && publishedBase.ref === compareRef && base !== "head";
- const published: PublishedGit | undefined = publishedBase && {
+ const project = publishedBase && options.branches && hasHead
+  ? await projectUnreleased(root, publishedBase.ref, options.branches, { name: symbolic.ok && symbolic.out.trim() ? symbolic.out.trim() : "HEAD", sha: head.out.trim() }, deadline)
+  : null;
+ const published: PublishedGit | undefined = publishedBase && (project ? {
+  ref: publishedBase.ref.slice(remoteRefPrefix.length),
+  added: project.added, removed: project.removed,
+  commits: project.count ? project.commits : publishedBase.commits, unreleased: project.count > 0,
+  project: { commits: project.count, threads: project.threads },
+ } : {
   ref: publishedBase.ref.slice(remoteRefPrefix.length),
   added: sameBase ? t.added + newLines : null, removed: sameBase ? t.removed : null,
   commits: own.length ? own : publishedBase.commits, unreleased: own.length > 0 || files > 0,
- };
+ });
  return {
   kind: "ok", branch, base, baseRef,
   added: t.added + newLines, removed: t.removed, files,
