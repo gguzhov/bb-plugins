@@ -1,0 +1,59 @@
+.thread-archive {
+  min-width: 0;
+  height: 100%;
+  overflow: auto;
+  padding: clamp(12px, 3vw, 28px);
+  color: var(--foreground);
+}
+.archive-tabs, .archive-header, .archive-filters, .archive-selection {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+.archive-header { justify-content: space-between; }
+.archive-header h1 { margin: 0; font-size: 19px; font-weight: 600; }
+.archive-header h1 span, .archive-summary p { color: var(--muted-foreground); }
+.archive-filters input { flex: 1 1 245px; min-width: 0; }
+.archive-filters select {
+  max-width: 100%;
+  min-height: 36px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--background);
+  color: var(--foreground);
+  padding: 0 8px;
+}
+.archive-selection label { display: flex; align-items: center; gap: 8px; }
+.archive-list, .archive-confirm-list { margin: 0 0 12px; padding: 0; list-style: none; }
+.archive-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 0;
+  border-top: 1px solid var(--border);
+}
+.archive-summary, .archive-title { min-width: 0; overflow-wrap: anywhere; }
+.archive-title { text-align: start; font-weight: 550; cursor: pointer; }
+.archive-title:hover { text-decoration: underline; }
+.archive-summary p { margin: 2px 0 0; font-size: 12px; }
+.archive-snippet {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.deleted-row { grid-template-columns: minmax(0, 1fr); }
+.deleted-prompts { margin: 8px 0 0; padding: 0; list-style: none; }
+.deleted-prompts li { padding: 8px 0; border-top: 1px solid var(--border); }
+.deleted-prompts time { font-size: 12px; color: var(--muted-foreground); }
+.archive-summary .deleted-prompts p { margin: 4px 0 0; font-size: 13px; color: var(--foreground); white-space: pre-wrap; overflow-wrap: anywhere; }
+.archive-error { color: var(--destructive-text, var(--destructive)); white-space: pre-line; overflow-wrap: anywhere; }
+.archive-confirm-list { max-height: 32vh; overflow: auto; overflow-wrap: anywhere; }
+@media (max-width: 640px), (pointer: coarse) {
+  .archive-row { grid-template-columns: auto minmax(0, 1fr); align-items: start; }
+  .archive-restore { grid-column: 2; justify-self: start; }
+  .archive-filters select, .archive-title, .archive-tabs button { min-height: 44px; }
+}

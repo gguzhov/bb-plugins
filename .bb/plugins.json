@@ -58,6 +58,10 @@
     {
       "name": "genidev-touchbar",
       "source": "./plugins/genidev-touchbar"
+    },
+    {
+      "name": "genidev-thread-archive",
+      "source": "./plugins/genidev-thread-archive"
     }
   ]
 }
