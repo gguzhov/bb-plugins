@@ -181,6 +181,17 @@ p.tm-pop-muted{margin-top:4px}
 .tm-published-ref svg{align-self:center;color:var(--muted-foreground)}
 .tm-published-state{font-size:12px;color:var(--muted-foreground)}
 .tm-published-ref code{min-width:0;font:600 13px/1.45 var(--font-mono,ui-monospace,monospace);overflow-wrap:anywhere}
+.tm-published-server{display:flex;align-items:center;gap:8px;min-width:0;margin:0 0 8px;font-size:12px;color:var(--muted-foreground)}
+.tm-published-server-text{display:flex;align-items:baseline;min-width:0;flex:1;white-space:nowrap}
+.tm-published-server-text code{margin-inline-start:4px;font-family:var(--font-mono,ui-monospace,monospace);color:var(--foreground)}
+.tm-published-server-subject{min-width:0;overflow:hidden;text-overflow:ellipsis}
+.tm-published-server-time{flex:none}
+.tm-published-server-error{min-width:0;overflow:hidden;text-overflow:ellipsis;color:var(--destructive-text,var(--destructive))}
+.tm-published-check{flex:none;display:grid;place-items:center;width:28px;height:28px;margin:-6px -6px -6px 0;padding:0;border:0;border-radius:6px;background:transparent;color:var(--muted-foreground);cursor:pointer}
+.tm-published-check:hover:not(:disabled){background:var(--accent);color:var(--foreground)}
+.tm-published-check:focus-visible{outline:2px solid var(--ring);outline-offset:1px}
+.tm-published-check:disabled{cursor:progress}
+.tm-published-check svg{width:14px;height:14px}
 .tm-published-lines{display:flex;flex-wrap:wrap;gap:4px 12px;margin:0 0 8px;font-size:13px;font-weight:600;font-variant-numeric:tabular-nums}
 .tm-published-lines .tm-git-add{color:color-mix(in oklab,var(--success) 55%,var(--foreground))}
 .tm-published-lines .tm-git-del{color:color-mix(in oklab,var(--destructive-text,var(--destructive)) 85%,var(--foreground))}

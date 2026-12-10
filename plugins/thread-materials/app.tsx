@@ -68,7 +68,7 @@ const sameJson=(a:unknown,b:unknown)=>a===b||JSON.stringify(a)===JSON.stringify(
 /** bb--git's own "Changes" row in the thread context card. */
 const GIT_ROW='[data-bb-plugin="bb--git"] button[data-thread-context-card-row]';
 /** Git numbers for the thread's working folder: polled every 25 s while visible, and on this thread's signals. */
-function useGit(threadId:string,visibleRef:{current:boolean}):GitState{
+function useGit(threadId:string,visibleRef:{current:boolean}):readonly [GitState,()=>Promise<void>]{
  const rpc=useRpc<typeof rpcContract>();const [git,setGit]=useState<GitState>(()=>(gitMemo.get(threadId)?.data as GitState)??null);
  const busy=useRef(false),stale=useRef(false);
  const load=useCallback(async()=>{if(busy.current)return;busy.current=true;try{const next=await rpc.call("git",{threadId}) as GitState;gitMemo.set(threadId,{at:Date.now(),data:next});setGit(prev=>sameJson(prev,next)?prev:next);}catch(e){setGit({kind:"error",message:e instanceof Error?e.message:String(e)});}finally{busy.current=false;}},[rpc,threadId]);
@@ -78,7 +78,7 @@ function useGit(threadId:string,visibleRef:{current:boolean}):GitState{
  useRealtime("changed",payload=>{if(!forThread(payload,threadId))return;if(visibleRef.current)void load();else stale.current=true;});
  const visibleNow=visibleRef.current;
  useEffect(()=>{if(visibleNow&&stale.current){stale.current=false;void load();}},[visibleNow,load]);
- return git;
+ return [git,load] as const;
 }
 /** bb's Diff tab belongs to bb--git and the SDK cannot open another plugin's tab: select it when open, otherwise run bb--git's own card row. */
 function useOpenChanges(){
@@ -169,7 +169,7 @@ function Materials({threadId,environment,widget=false,archiveOnly=false}:Experim
  useRealtime("changed",payload=>{if(!forThread(payload,threadId))return;if(visibleRef.current)void load();else stale.current=true;});
  const visibleNow=visibleRef.current;
  useEffect(()=>{if(visibleNow&&stale.current){stale.current=false;void load();}},[visibleNow,load]);
- const git=useGit(threadId,visibleRef);const openMaterial=useOpenMaterial(threadId,data?.hostId??null);
+ const [git,reloadGit]=useGit(threadId,visibleRef);const openMaterial=useOpenMaterial(threadId,data?.hostId??null);
  const archivedRows=(entries:Material[])=>!entries.length?<p className="tm-empty">{t.archiveEmpty}</p>:<ul className="tm-wlist">{entries.map(item=><li key={item.id}>
   <MaterialLink item={item} threadId={threadId} hostId={data?.hostId??null} t={t}/>
   <button type="button" className="tm-textact" disabled={actionBusy} onClick={async()=>{
@@ -208,6 +208,7 @@ function Materials({threadId,environment,widget=false,archiveOnly=false}:Experim
  <div data-tm-section="source">{panelList("source")}</div>
  </>}
  {widget&&<ChatWidget threadId={threadId} data={data} git={git} lang={lang} t={t} visible={visibleNow} error={errorBox}
+  onCheckServer={async mode=>{const r=await rpc.call("checkServer",{threadId,mode});if(r.ran){gitMemo.delete(threadId);await reloadGit();}}}
   openAll={section=>{panel.openTab({tab,target:section});}} openThread={id=>navigate.toThread(id)} showInChat={showInChat}
   onDeleteExecutor={async id=>{await rpc.call("deleteExecutor",{threadId,id});deletedExecutors.current.add(id);for(const key of snapMemo.keys())if(key.startsWith(threadId+":"))snapMemo.delete(key);setData(prev=>prev?{...prev,executors:prev.executors.filter(x=>x.id!==id)}:prev);await load();}}
   openMaterial={openMaterial} onRemove={item=>{setActionError("");setRemoving(item);}} renderLink={item=><MaterialLink item={item} threadId={threadId} hostId={data?.hostId??null} t={t}/>}/>}

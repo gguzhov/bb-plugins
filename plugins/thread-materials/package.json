@@ -1,6 +1,6 @@
 {
   "name": "bb-plugin-thread-materials",
-  "version": "0.10.14",
+  "version": "0.10.15",
   "type": "module",
   "engines": {
     "bb": ">=0.49",
@@ -50,7 +50,7 @@
   },
   "scripts": {
     "typecheck": "tsc --noEmit",
-    "test": "node --test agent-names.test.ts model.test.ts disposition.test.ts preview-target.test.ts agents.test.ts agent-error.test.ts expand.test.ts git-stats.test.ts widget-state.test.ts i18n.test.ts event-page.test.ts",
+    "test": "node --test agent-names.test.ts model.test.ts disposition.test.ts preview-target.test.ts agents.test.ts agent-error.test.ts expand.test.ts git-stats.test.ts deploy-check.test.ts widget-state.test.ts i18n.test.ts event-page.test.ts",
     "build": "bb plugin build"
   },
   "files": [

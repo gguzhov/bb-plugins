@@ -1,0 +1,119 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, writeFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { AUTO_AFTER_PUSH_MS, AUTO_INTERVAL_MS, checkServer, serverInfo } from "./deploy-check.ts";
+import { gitChanges } from "./git-stats.ts";
+
+const roots: string[] = [];
+const sh = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, stdio: "pipe", env: { ...process.env, GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@t", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@t" } }).toString().trim();
+test.after(() => { for (const r of roots) rmSync(r, { recursive: true, force: true }); });
+
+/** A clone with three pushed commits and a thread worktree on bb/one with one more commit. */
+function project() {
+ const root = mkdtempSync(join(tmpdir(), "tm-deploy-test-"));
+ roots.push(root);
+ const server = join(root, "server.git"), w = join(root, "work"), one = join(root, "one");
+ sh(root, "init", "-q", "--bare", "-b", "main", server);
+ sh(root, "clone", "-q", server, w);
+ sh(w, "checkout", "-q", "-b", "main");
+ for (const n of [1, 2, 3]) { writeFileSync(join(w, "f" + n + ".txt"), "x\n".repeat(n)); sh(w, "add", "."); sh(w, "commit", "-q", "-m", "commit " + n); }
+ sh(w, "push", "-q", "-u", "origin", "main");
+ sh(w, "remote", "set-head", "origin", "main");
+ sh(w, "worktree", "add", "-q", "--track", "-b", "bb/one", one, "origin/main");
+ writeFileSync(join(one, "one.txt"), "a\nb\n"); sh(one, "add", "one.txt"); sh(one, "commit", "-q", "-m", "фича: тред");
+ return { w, one, sha: (rev: string) => sh(w, "rev-parse", rev) };
+}
+const mark = (w: string) => { try { return sh(w, "rev-parse", "-q", "--verify", "refs/bb/deployed"); } catch { return null; } };
+const setCommand = (w: string, cmd: string) => sh(w, "config", "--local", "bb.deployedCommand", cmd);
+
+test("success: the button runs the command, moves the mark and the block counts from it", async () => {
+ const { w, one, sha } = project();
+ const deployed = sha("origin/main~1");
+ setCommand(w, "printf '%s\\nignored second line\\n' " + deployed.slice(0, 12));
+ assert.deepEqual(await checkServer(one, "now"), { ran: true });
+ assert.equal(mark(w), deployed);
+ const info = await serverInfo(one);
+ assert.deepEqual([info?.hash, info?.subject, info?.error, info?.checking, typeof info?.checkedAt], [deployed.slice(0, 7), "commit 2", null, false, "number"]);
+ const r = await gitChanges(one, { branches: [{ name: "bb/one", root: "t1" }] });
+ assert.deepEqual(r.kind === "ok" && r.published?.project, { commits: 2, threads: 1, pending: 1 });
+});
+
+for (const [name, cmd, reason] of [
+ ["command fails", "echo oops >&2; exit 3", "failed"],
+ ["command times out", "sleep 5", "timeout"],
+ ["output is not a hash", "echo 'deployed fine'", "bad-output"],
+ ["commit is not in the project", "echo deadbeefdeadbeef", "not-found"],
+] as const) test("failure, " + name + ": the mark stays, the reason is short", async () => {
+ const { w, one, sha } = project();
+ sh(w, "update-ref", "refs/bb/deployed", sha("origin/main~2"));
+ setCommand(w, cmd);
+ assert.deepEqual(await checkServer(one, "now", { timeoutMs: 300 }), { ran: true });
+ assert.equal(mark(w), sha("origin/main~2"));
+ const info = await serverInfo(one);
+ assert.deepEqual([info?.error, info?.hash, info?.checkedAt, info?.checking], [reason, sha("origin/main~2").slice(0, 7), null, false]);
+});
+
+test("failure, commit is not an ancestor of the base: the mark stays; a later success clears the reason", async () => {
+ const { w, one, sha } = project();
+ setCommand(w, "echo " + sha("bb/one"));
+ assert.deepEqual(await checkServer(one, "now"), { ran: true });
+ assert.equal(mark(w), null);
+ assert.equal((await serverInfo(one))?.error, "not-ancestor");
+ setCommand(w, "echo " + sha("origin/main"));
+ await checkServer(one, "now");
+ assert.deepEqual([(await serverInfo(one))?.error, mark(w)], [null, sha("origin/main")]);
+});
+
+test("no command in the local config: no check, no server line, the block is as before", async () => {
+ const { w, one } = project();
+ const before = await gitChanges(one, { branches: [{ name: "bb/one", root: "t1" }] });
+ assert.deepEqual(await checkServer(one, "now"), { ran: false });
+ assert.equal(await serverInfo(one), undefined);
+ assert.equal(mark(w), null);
+ assert.deepEqual(before.kind === "ok" && before.published?.project, { commits: 1, threads: 1 });
+});
+
+test("the command is read only from the repository's local config", async () => {
+ const { w, one, sha } = project();
+ const global = join(roots.at(-1)!, "global.gitconfig");
+ writeFileSync(global, "[bb]\n\tdeployedCommand = echo " + sha("origin/main") + "\n");
+ const saved = process.env.GIT_CONFIG_GLOBAL;
+ process.env.GIT_CONFIG_GLOBAL = global;
+ try {
+  assert.deepEqual(await checkServer(one, "now"), { ran: false });
+  assert.equal(mark(w), null);
+ } finally {
+  if (saved === undefined) delete process.env.GIT_CONFIG_GLOBAL; else process.env.GIT_CONFIG_GLOBAL = saved;
+ }
+});
+
+test("auto: once per project (shared by worktrees), at most every 10 minutes, sooner after the base branch moved", async () => {
+ const { w, one, sha } = project();
+ setCommand(w, "echo " + sha("origin/main"));
+ const t0 = 1_000_000_000_000;
+ assert.deepEqual(await checkServer(one, "auto", { now: t0 }), { ran: true });
+ assert.deepEqual(await checkServer(w, "auto", { now: t0 + 1000 }), { ran: false }, "another worktree of the project shares the state");
+ assert.deepEqual(await checkServer(one, "auto", { now: t0 + AUTO_INTERVAL_MS - 1 }), { ran: false });
+ assert.deepEqual(await checkServer(one, "auto", { now: t0 + AUTO_INTERVAL_MS }), { ran: true });
+ // A push moves the base: checked again after a minute, not before.
+ writeFileSync(join(w, "f4.txt"), "4\n"); sh(w, "add", "f4.txt"); sh(w, "commit", "-q", "-m", "commit 4"); sh(w, "push", "-q", "origin", "main");
+ const t1 = t0 + AUTO_INTERVAL_MS;
+ assert.deepEqual(await checkServer(one, "auto", { now: t1 + AUTO_AFTER_PUSH_MS - 1 }), { ran: false });
+ assert.deepEqual(await checkServer(one, "auto", { now: t1 + AUTO_AFTER_PUSH_MS }), { ran: true });
+ assert.deepEqual(await checkServer(one, "auto", { now: t1 + AUTO_AFTER_PUSH_MS + 1000 }), { ran: false });
+ // The button is not rate-limited; two presses at once share one run.
+ const [a, b] = await Promise.all([checkServer(one, "now"), checkServer(w, "now")]);
+ assert.deepEqual([a, b], [{ ran: true }, { ran: true }]);
+});
+
+test("git refuses any other write or config read", async () => {
+ const { git } = await import("./git-stats.ts");
+ const { w } = project();
+ assert.throws(() => git(w, ["update-ref", "refs/heads/main", "0".repeat(40)], Date.now() + 1000), /only allowed for the deploy mark/);
+ assert.throws(() => git(w, ["update-ref", "refs/bb/deployed", "HEAD"], Date.now() + 1000), /only allowed for the deploy mark/);
+ assert.throws(() => git(w, ["update-ref", "-d", "refs/bb/deployed"], Date.now() + 1000), /only allowed for the deploy mark/);
+ assert.throws(() => git(w, ["config", "core.hooksPath", "/tmp"], Date.now() + 1000), /only allowed to read/);
+});

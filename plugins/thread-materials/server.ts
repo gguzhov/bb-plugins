@@ -20,6 +20,7 @@ export const rpcContract=defineRpcContract({
  thumbnail:{input:z.object({threadId:threadIdSchema,item:itemSchema}),output:z.object({dataUrl:z.string().nullable()})},
  disposition:{input:z.object({threadId:threadIdSchema,item:itemSchema,action:z.enum(["archive","delete","restore"])}),output:z.boolean()},
  git:{input:z.object({threadId:threadIdSchema}),output:gitOutput},
+ checkServer:{input:z.object({threadId:threadIdSchema,mode:z.enum(["auto","now"])}),output:z.object({ran:z.boolean()})},
  /** Names of the thread's background executors by launch order (the same names the widget shows). For task-queue's card. */
  agentNames:{input:z.object({threadId:threadIdSchema}),output:z.object({agents:z.array(z.object({id:z.string(),title:z.string(),name:z.string(),ordinal:z.number(),kind:z.enum(["subagent","thread"]),state:z.enum(["running","done","error","stopped"]),model:z.string().nullable(),startedAt:z.number().nullable(),keys:z.array(z.string())}))})},
  add:{input:addSchema,output:itemSchema},remove:{input:z.object({threadId:threadIdSchema,id:z.string().max(5000)}),output:z.boolean()}
@@ -255,6 +256,14 @@ export default function plugin(bb:BbPluginApi){
    bb.realtime.publish("changed",{threadId});return true;
   },
   git:({threadId})=>gitFor(threadId),
+  checkServer:async({threadId,mode})=>{
+   const thread=await bb.sdk.threads.get({threadId});
+   const env=thread.environmentId?await bb.sdk.environments.get({environmentId:thread.environmentId}):null;
+   if(!env?.path||!env.hostId)return {ran:false};
+   const r=await host.call("checkServer",{path:env.path,mode},{hostId:env.hostId,timeoutMs:30000}).catch(()=>({ran:false}));
+   if(r.ran)gitCache.clear();
+   return r;
+  },
   agentNames:({threadId})=>agentNames(threadId),
   thumbnail:async({threadId,item})=>{
    // Validate the canonical record before consulting the cache or reading any bytes.

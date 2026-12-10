@@ -113,7 +113,33 @@ function publishedLabel(published: NonNullable<Extract<GitChanges, { kind: "ok" 
  return !published.unreleased ? t.publishedSynced : p ? t.publishedProject(p.commits, p.threads) : t.publishedPending;
 }
 
-function GitDetails({ git, t }: { git: GitState; t: Dict }) {
+const clock = (at: number) => new Date(at).toLocaleTimeString(document.documentElement.lang || undefined, { hour: "2-digit", minute: "2-digit" });
+
+/** Server line and check button: auto-check while the Git section is open (the host limits how often it really runs). */
+function ServerLine({ server, onCheck, visible, t }: { server: NonNullable<Extract<GitChanges, { kind: "ok" }>["server"]>; onCheck: (mode: "auto" | "now") => Promise<void>; visible: boolean; t: Dict }) {
+ const [busy, setBusy] = useState(false);
+ const run = useCallback(async (mode: "auto" | "now") => { setBusy(true); try { await onCheck(mode); } catch { /* the line keeps the last state */ } finally { setBusy(false); } }, [onCheck]);
+ useEffect(() => {
+  if (!visible) return;
+  void run("auto");
+  const timer = setInterval(() => { if (!document.hidden) void run("auto"); }, 60000);
+  return () => clearInterval(timer);
+ }, [visible]); // eslint-disable-line react-hooks/exhaustive-deps
+ const checking = busy || server.checking;
+ const when = server.checkedAt ? (server.error ? t.serverLastOk : t.serverChecked)(clock(server.checkedAt)) : t.serverNotChecked;
+ return <p className="tm-published-server">
+  <span className="tm-published-server-text" title={server.subject ?? undefined}>
+   {server.error ? <span className="tm-published-server-error">{t.serverError[server.error]}</span>
+    : <>{t.serverOn} {server.hash ? <code dir="ltr">{server.hash}</code> : "—"}{server.subject && <span className="tm-published-server-subject"> · {server.subject}</span>}</>}
+   <span className="tm-published-server-time"> · {when}</span>
+  </span>
+  <button type="button" className="tm-published-check" aria-label={t.serverCheck} title={t.serverCheck} aria-busy={checking} disabled={checking} onClick={() => void run("now")}>
+   {checking ? <span className="tm-spinner" aria-hidden /> : <Icon name="RefreshCw" aria-hidden />}
+  </button>
+ </p>;
+}
+
+function GitDetails({ git, t, onCheckServer, visible }: { git: GitState; t: Dict; onCheckServer: (mode: "auto" | "now") => Promise<void>; visible: boolean }) {
  if (!git || git.kind !== "ok") {
   const message = !git ? t.gitLoading : git.kind === "not-git" ? t.notGit : git.kind === "no-env" ? t.noEnv : git.message;
   return <p className="tm-empty" role="status">{message}</p>;
@@ -132,6 +158,7 @@ function GitDetails({ git, t }: { git: GitState; t: Dict }) {
     <span aria-hidden="true">{value === null ? "—" : sign + value}</span>
    </span>)}
   </p>
+  {git.server && <ServerLine server={git.server} onCheck={onCheckServer} visible={visible} t={t} />}
   <GitCommitList commits={published.commits} limit={3} t={t} published />
  </div>;
 }
@@ -230,7 +257,8 @@ function MaterialRow({ item, threadId, t, removable, onOpen, onCopy, onRemove, c
 
 // ---------- the widget ----------
 
-export function ChatWidget({ threadId, data, git, lang, t, openAll, openThread, showInChat, openMaterial, onRemove, onDeleteExecutor, renderLink, visible, error }: {
+export function ChatWidget({ threadId, data, git, lang, t, openAll, openThread, showInChat, openMaterial, onRemove, onDeleteExecutor, onCheckServer, renderLink, visible, error }: {
+ onCheckServer: (mode: "auto" | "now") => Promise<void>;
  onDeleteExecutor: (id: string) => Promise<void>; threadId: string; data: WidgetData | null; git: GitState; lang: Lang; t: Dict; visible: boolean; error: ReactNode;
  openAll: (section: SectionId) => void; openThread: (id: string) => void; showInChat: (seq: number) => void;
  openMaterial: (item: Material) => void; onRemove: (item: Material) => void; renderLink: (item: Material) => ReactNode;
@@ -291,7 +319,7 @@ export function ChatWidget({ threadId, data, git, lang, t, openAll, openThread, 
  </section>;
  let body: ReactNode = null;
  if (open === "git") {
-  body = section(open, <GitDetails git={git} t={t} />);
+  body = section(open, <GitDetails git={git} t={t} onCheckServer={onCheckServer} visible={visible} />);
  } else if (open === "agents") {
   const { shown } = cardRows(list, 3);
   body = section(open, !data || !shown.length ? <p className="tm-empty" role="status">{data ? t.emptyAgents : error ? null : t.loading}</p> :

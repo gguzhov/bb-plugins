@@ -4,6 +4,7 @@
 import { execFile } from "node:child_process";
 import { open, lstat } from "node:fs/promises";
 import { join } from "node:path";
+import type { ServerInfo } from "./deploy-check.ts";
 
 export type GitCommit = { hash: string; subject: string };
 // ref: the base branch on GitHub; counts and commits are what the thread has on top of it (or, when nothing, the latest published commits).
@@ -11,11 +12,11 @@ export type GitCommit = { hash: string; subject: string };
 export type PublishedGit = { ref: string; added: number | null; removed: number | null; commits: GitCommit[]; unreleased: boolean; project?: { commits: number; threads: number; pending?: number } };
 export type FileCount = { path: string; added: number | null; removed: number | null };
 export type GitChanges =
- | { kind: "ok"; branch: string; base: "upstream" | "merge-base" | "head"; baseRef: string | null; added: number; removed: number; files: number; uncommitted: { added: number; removed: number; files: number }; unpushedCommits: number; truncated: boolean; elapsedMs: number; top?: FileCount[]; recentCommits?: GitCommit[]; published?: PublishedGit }
+ | { kind: "ok"; branch: string; base: "upstream" | "merge-base" | "head"; baseRef: string | null; added: number; removed: number; files: number; uncommitted: { added: number; removed: number; files: number }; unpushedCommits: number; truncated: boolean; elapsedMs: number; top?: FileCount[]; recentCommits?: GitCommit[]; published?: PublishedGit; server?: ServerInfo }
  | { kind: "not-git" }
  | { kind: "error"; message: string };
 
-export const GIT_COMMANDS = ["rev-parse", "symbolic-ref", "merge-base", "rev-list", "diff", "ls-files", "log", "hash-object", "for-each-ref", "patch-id"] as const;
+export const GIT_COMMANDS = ["rev-parse", "symbolic-ref", "merge-base", "rev-list", "diff", "ls-files", "log", "hash-object", "for-each-ref", "patch-id", "update-ref", "config"] as const;
 export const UNTRACKED_FILE_LIMIT = 2000;
 export const UNTRACKED_BYTES_LIMIT = 1024 * 1024;
 const EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
@@ -25,8 +26,11 @@ export type ProjectBranch = { name: string; root: string };
 // branches: environment branches of the project's live threads; when given, the published block covers all of them.
 type Options = { timeoutMs?: number; untrackedLimit?: number; branches?: readonly ProjectBranch[] };
 
-function git(cwd: string, args: string[], deadline: number, input?: string): Promise<{ ok: boolean; out: string }> {
+export function git(cwd: string, args: string[], deadline: number, input?: string): Promise<{ ok: boolean; out: string }> {
  if (!(GIT_COMMANDS as readonly string[]).includes(args[0])) throw new Error("git " + args[0] + " is not allowed");
+ // The only writes: the deploy mark, to a full commit hash; the only config read: the local server command.
+ if (args[0] === "update-ref" && !(args.length === 3 && args[1] === "refs/bb/deployed" && /^[0-9a-f]{40}([0-9a-f]{24})?$/.test(args[2]!))) throw new Error("git update-ref is only allowed for the deploy mark");
+ if (args[0] === "config" && args.join(" ") !== "config --local --get bb.deployedCommand") throw new Error("git config is only allowed to read bb.deployedCommand");
  const timeout = Math.max(500, deadline - Date.now());
  return new Promise(resolve => {
   const child = execFile("git", ["-c", "core.quotepath=off", "--no-optional-locks", ...args], { cwd, timeout, maxBuffer: 64 * 1024 * 1024, env: { ...process.env, GIT_OPTIONAL_LOCKS: "0", LC_ALL: "C" } }, (error, stdout) => {
@@ -280,6 +284,12 @@ async function projectUnreleased(root: string, baseRef: string, branches: readon
  projectCache.set(key, value);
  value.then(r => { if (!r) projectCache.delete(key); }, () => projectCache.delete(key));
  return value;
+}
+
+/** Full ref of the base branch on GitHub, found the same way as for the published block. */
+export async function publishedBaseRef(root: string, deadline: number): Promise<string | undefined> {
+ const upstream = await resolveRef(root, "@{upstream}", deadline);
+ return (await readPublished(root, upstream || await resolveRef(root, "refs/remotes/origin/HEAD", deadline), deadline))?.ref;
 }
 
 export async function gitChanges(cwd: string, options: Options = {}): Promise<GitChanges> {
