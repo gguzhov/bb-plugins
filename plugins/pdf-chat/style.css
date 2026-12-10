@@ -5,6 +5,7 @@
 .pdf-chat-bar button:hover{opacity:.8}
 .pdf-chat-bar button:disabled{opacity:.55;cursor:progress}
 .pdf-chat-bar button:focus-visible{outline:2px solid var(--ring);outline-offset:2px}
+.pdf-chat-bar .pdf-chat-update{height:26px;padding:0 10px;border-radius:7px;background:var(--primary,var(--foreground));color:var(--primary-foreground,var(--background))}
 .pdf-chat-finder-error{font-size:12px;color:var(--destructive)}
 .pdf-chat-zoom{display:inline-flex;align-items:center;gap:2px;margin-left:auto}
 .pdf-chat-bar .pdf-chat-zoom button{justify-content:center;min-width:26px;height:26px;padding:0 6px;border-radius:7px;font-size:14px;font-weight:600;color:var(--foreground)}

@@ -9,6 +9,7 @@ import {
 } from "@get-bb/plugin-sdk/app";
 import { isFileAccessError, resolvePdfUrl } from "./pdf-source.ts";
 import { PdfTooLargeError, type LoadProgress } from "./pdf-loader.ts";
+import { CHECK_INTERVAL_MS, checkPdfChanged } from "./pdf-update.ts";
 import { pdfWorkerStats } from "./pdf-worker.ts";
 import { MAX_SCALE, MIN_SCALE, PdfViewer } from "./viewer.ts";
 import { placeInView, popoverKeyAction, unionBox, type Box } from "./popover.ts";
@@ -115,6 +116,11 @@ function PdfFileOpener({ path, source, Original }: PluginFileOpenerProps) {
   const [finderBusy, setFinderBusy] = useState(false);
   const [finderError, setFinderError] = useState("");
   const [useOriginal, setUseOriginal] = useState(false);
+  const rootRef = useRef<HTMLDivElement>(null);
+  /** The file on disk differs from the version on screen. */
+  const [stale, setStale] = useState(false);
+  const [updating, setUpdating] = useState(false);
+  const [updateError, setUpdateError] = useState("");
   const url = useMemo(
     () => resolvePdfUrl(path, source),
     [path, source.environmentId, source.kind, source.projectId, source.threadId],
@@ -133,6 +139,9 @@ function PdfFileOpener({ path, source, Original }: PluginFileOpenerProps) {
     setComment("");
     setSendError("");
     setFinderError("");
+    setStale(false);
+    setUpdating(false);
+    setUpdateError("");
     const viewer = new PdfViewer(scroller, root, {
       onOpenLink: (url) => openLinkRef.current(url),
       onProgress: (progress) =>
@@ -156,6 +165,71 @@ function PdfFileOpener({ path, source, Original }: PluginFileOpenerProps) {
       if (viewerRef.current === viewer) viewerRef.current = null;
     };
   }, [reloadNonce, url]);
+
+  // While the tab is on screen, ask bb every few seconds whether the file changed on disk.
+  // Hidden tab, collapsed panel or background window: no checks; coming back checks at once.
+  const ready = state.status === "ready";
+  useEffect(() => {
+    const element = rootRef.current;
+    if (!ready || stale || url === null || !element) return;
+    let onScreen = false;
+    let timer: ReturnType<typeof setInterval> | null = null;
+    let inFlight: AbortController | null = null;
+    const check = () => {
+      const version = viewerRef.current?.version;
+      if (inFlight || !version) return;
+      const controller = new AbortController();
+      inFlight = controller;
+      void checkPdfChanged(url, version, controller.signal).then((verdict) => {
+        if (inFlight === controller) inFlight = null;
+        if (verdict === "changed" && !controller.signal.aborted) setStale(true);
+      });
+    };
+    const sync = () => {
+      const active = onScreen && document.visibilityState === "visible";
+      if (active && timer === null) {
+        check();
+        timer = setInterval(check, CHECK_INTERVAL_MS);
+      } else if (!active && timer !== null) {
+        clearInterval(timer);
+        timer = null;
+      }
+    };
+    const observer = new IntersectionObserver((entries) => {
+      onScreen = entries.some((entry) => entry.isIntersecting);
+      sync();
+    });
+    observer.observe(element);
+    document.addEventListener("visibilitychange", sync);
+    return () => {
+      observer.disconnect();
+      document.removeEventListener("visibilitychange", sync);
+      if (timer !== null) clearInterval(timer);
+      inFlight?.abort();
+    };
+  }, [ready, stale, url, reloadNonce]);
+
+  const updatePdf = () => {
+    const viewer = viewerRef.current;
+    if (!viewer || url === null || updating) return;
+    clearHighlights();
+    window.getSelection()?.removeAllRanges();
+    setPicked(null);
+    setSpot(null);
+    setComment("");
+    setUpdating(true);
+    setUpdateError("");
+    void viewer.reload(url).then((result) => {
+      if (viewerRef.current !== viewer) return;
+      setUpdating(false);
+      if (result.ok) {
+        setStale(false);
+        setState({ status: "ready", numPages: result.numPages });
+      } else {
+        setUpdateError(`Update failed: ${errorMessage(result.error)}`);
+      }
+    });
+  };
 
   const clearHighlights = () => {
     for (const el of highlightsRef.current) el.remove();
@@ -383,8 +457,20 @@ function PdfFileOpener({ path, source, Original }: PluginFileOpenerProps) {
   };
 
   return (
-    <div className="pdf-chat">
+    <div ref={rootRef} className="pdf-chat">
       <div className="pdf-chat-bar">
+        {stale ? (
+          <button
+            type="button"
+            className="pdf-chat-update"
+            title="This PDF changed on disk. Load the new version."
+            disabled={updating}
+            onClick={updatePdf}
+          >
+            <Icon name="ArrowReloadHorizontal" aria-hidden />
+            {updating ? "Updating…" : "Update PDF"}
+          </button>
+        ) : null}
         <button
           type="button"
           disabled={finderBusy}
@@ -403,6 +489,7 @@ function PdfFileOpener({ path, source, Original }: PluginFileOpenerProps) {
           {finderBusy ? "Opening…" : "Show in Finder"}
         </button>
         {finderError ? <span className="pdf-chat-finder-error">{finderError}</span> : null}
+        {updateError ? <span className="pdf-chat-finder-error">{updateError}</span> : null}
         <div className="pdf-chat-zoom" role="group" aria-label="Zoom">
           <button
             type="button"

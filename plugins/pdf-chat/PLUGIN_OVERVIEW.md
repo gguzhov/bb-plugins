@@ -18,6 +18,7 @@
 
 ## Files and errors
 
+- When the PDF changes on disk while its tab is open (for example, an agent rebuilt it), a blue **Update PDF** button appears in the toolbar within about 5 seconds. Clicking it loads the new version and keeps your zoom and page; the old version stays on screen until the new one is ready. The document never reloads by itself. The check runs only while the tab is visible and asks bb for one byte, so it never downloads the file. A deleted or half-written file does not show the button; if the new version cannot be opened, the old one stays with the button and the reason.
 - Show in Finder reveals the file on disk. If a PDF fails to load, the tab shows the reason with Retry and Open in default app.
 - Clear messages for a damaged file, a password-protected PDF, a response that is not a PDF, and files over 200 MB.
 

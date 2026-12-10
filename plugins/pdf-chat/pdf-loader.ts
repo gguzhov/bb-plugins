@@ -55,7 +55,9 @@ export class ByteCache {
 const cache = new ByteCache();
 
 export type LoadProgress = { loaded: number; total: number | null };
-export type LoadedPdf = { bytes: Uint8Array; fromCache: boolean };
+/** Validators of the loaded file, used to tell later whether it changed on disk. */
+export type PdfVersion = { etag: string | null; lastModified: string | null };
+export type LoadedPdf = { bytes: Uint8Array; fromCache: boolean; version: PdfVersion };
 
 function isPdfContentType(value: string | null): boolean {
   return value !== null && value.split(";", 1)[0]!.trim().toLowerCase() === "application/pdf";
@@ -77,7 +79,11 @@ export async function loadPdfBytes(
   const response = await fetch(url, { credentials: "same-origin", signal, headers });
   if (response.status === 304 && cached) {
     onProgress({ loaded: cached.bytes.byteLength, total: cached.bytes.byteLength });
-    return { bytes: cached.bytes.slice(), fromCache: true };
+    return {
+      bytes: cached.bytes.slice(),
+      fromCache: true,
+      version: { etag: cached.etag, lastModified: cached.lastModified },
+    };
   }
   if (!response.ok) throw new Error(`PDF request failed with status ${response.status}.`);
   if (!isPdfContentType(response.headers.get("content-type"))) {
@@ -113,13 +119,9 @@ export async function loadPdfBytes(
     bytes.set(chunk, offset);
     offset += chunk.byteLength;
   }
-  cache.set({
-    url,
-    bytes,
-    etag: response.headers.get("etag"),
-    lastModified: response.headers.get("last-modified"),
-  });
-  return { bytes: bytes.slice(), fromCache: false };
+  const version = { etag: response.headers.get("etag"), lastModified: response.headers.get("last-modified") };
+  cache.set({ url, bytes, ...version });
+  return { bytes: bytes.slice(), fromCache: false, version };
 }
 
 /** For live diagnostics only. */

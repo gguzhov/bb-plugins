@@ -8,8 +8,9 @@
  * - Page size follows the CSS variable --scale-factor, so a zoom relayouts instantly
  *   by stretching the drawn bitmaps; sharp redraws follow once the zoom settles.
  */
-import type { PDFDocumentLoadingTask, PDFDocumentProxy, PDFPageProxy, RenderTask } from "pdfjs-dist";
-import { loadPdfBytes, type LoadProgress } from "./pdf-loader.ts";
+import type { PDFDocumentLoadingTask, PDFDocumentProxy, PDFPageProxy, PDFWorker, RenderTask } from "pdfjs-dist";
+import { loadPdfBytes, type LoadProgress, type PdfVersion } from "./pdf-loader.ts";
+import { readingSpot, scaleAfterUpdate, spotTop } from "./pdf-update.ts";
 import { acquirePdfWorker, releasePdfWorker } from "./pdf-worker.ts";
 import { buildTextLayer, type TextItemLike, type TextStyleLike } from "./text-layer.ts";
 import { anchoredScroll, stepZoom, wheelZoomFactor, zoomKey } from "./zoom.ts";
@@ -75,6 +76,10 @@ export class PdfViewer {
   private loadingTask: PDFDocumentLoadingTask | null = null;
   private pdf: PDFDocumentProxy | null = null;
   private workerHeld = false;
+  private worker: PDFWorker | null = null;
+  /** Bumped when reload() swaps documents, so late work for the old one is dropped. */
+  private generation = 0;
+  private reloading = false;
   private slots: PageSlot[] = [];
   private visible = new Set<number>();
   private observer: IntersectionObserver | null = null;
@@ -89,6 +94,7 @@ export class PdfViewer {
   scale = 1;
   fitScale = 1;
   numPages = 0;
+  version: PdfVersion = { etag: null, lastModified: null };
 
   constructor(scroller: HTMLElement, root: HTMLElement, callbacks: ViewerCallbacks) {
     this.scroller = scroller;
@@ -117,7 +123,7 @@ export class PdfViewer {
     const signal = this.controller.signal;
     this.showSkeleton();
     try {
-      const { bytes, fromCache } = await loadPdfBytes(url, signal, (progress) => {
+      const { bytes, fromCache, version } = await loadPdfBytes(url, signal, (progress) => {
         if (!signal.aborted) this.callbacks.onProgress?.(progress);
       });
       if (signal.aborted) return;
@@ -126,13 +132,8 @@ export class PdfViewer {
       this.pdfjs = pdfjs;
       const worker = acquirePdfWorker(pdfjs);
       this.workerHeld = true;
-      const task = pdfjs.getDocument({
-        data: bytes,
-        worker,
-        isEvalSupported: false,
-        useSystemFonts: true,
-        enableXfa: false,
-      });
+      this.worker = worker;
+      const task = this.parse(pdfjs, worker, bytes);
       this.loadingTask = task;
       const pdf = await task.promise;
       if (signal.aborted) {
@@ -140,6 +141,7 @@ export class PdfViewer {
         return;
       }
       this.pdf = pdf;
+      this.version = version;
       this.numPages = pdf.numPages;
       this.callbacks.onDocument?.({ numPages: pdf.numPages, fromCache });
       const first = await pdf.getPage(1);
@@ -157,6 +159,103 @@ export class PdfViewer {
       if (signal.aborted || isCancel(error)) return;
       this.callbacks.onError?.(error);
     }
+  }
+
+  private parse(pdfjs: PdfJs, worker: PDFWorker, data: Uint8Array): PDFDocumentLoadingTask {
+    return pdfjs.getDocument({ data, worker, isEvalSupported: false, useSystemFonts: true, enableXfa: false });
+  }
+
+  /** Page boxes in scroll-content coordinates. */
+  private pageBoxes(): { top: number; height: number }[] {
+    const origin = this.scroller.getBoundingClientRect().top + this.scroller.clientTop - this.scroller.scrollTop;
+    return this.slots.map((slot) => {
+      const box = slot.wrap.getBoundingClientRect();
+      return { top: box.top - origin, height: box.height };
+    });
+  }
+
+  /**
+   * Load the file again and swap the new document in, keeping the zoom and the reading
+   * position. The old document stays on screen until the new one has parsed; if loading
+   * or parsing fails, the old one stays and nothing changes.
+   */
+  async reload(url: string): Promise<{ ok: true; numPages: number } | { ok: false; error: unknown }> {
+    const pdfjs = this.pdfjs;
+    const worker = this.worker;
+    if (!pdfjs || !worker || !this.pdf || this.reloading || this.destroyed) {
+      return { ok: false, error: new Error("The PDF is still opening.") };
+    }
+    this.reloading = true;
+    const signal = this.controller.signal;
+    let task: PDFDocumentLoadingTask | null = null;
+    const gone = () => {
+      if (task) void task.destroy().catch(() => {});
+      return { ok: false as const, error: new Error("The PDF tab was closed.") };
+    };
+    try {
+      const { bytes, version } = await loadPdfBytes(url, signal, () => {});
+      if (signal.aborted) return gone();
+      task = this.parse(pdfjs, worker, bytes);
+      const pdf = await task.promise;
+      if (signal.aborted) return gone();
+      const spot = readingSpot(this.pageBoxes(), this.scroller.scrollTop);
+      // Real sizes up to the reading page, so the restored position does not drift.
+      const proxies: PDFPageProxy[] = [];
+      for (let number = 1; number <= Math.min(spot.page, pdf.numPages); number++) {
+        proxies.push(await pdf.getPage(number));
+        if (signal.aborted) return gone();
+      }
+      this.swapDocument(task, pdf, version, proxies, spot);
+      return { ok: true, numPages: pdf.numPages };
+    } catch (error) {
+      if (task) void task.destroy().catch(() => {});
+      return { ok: false, error };
+    } finally {
+      this.reloading = false;
+    }
+  }
+
+  private swapDocument(
+    task: PDFDocumentLoadingTask,
+    pdf: PDFDocumentProxy,
+    version: PdfVersion,
+    proxies: PDFPageProxy[],
+    spot: { page: number; fraction: number },
+  ): void {
+    const oldFitScale = this.fitScale;
+    const scrollLeft = this.scroller.scrollLeft;
+    this.generation++;
+    this.observer?.disconnect();
+    this.observer = null;
+    this.visible.clear();
+    for (const slot of this.slots) this.release(slot);
+    this.queue = [];
+    if (this.redrawTimer) clearTimeout(this.redrawTimer);
+    this.redrawTimer = null;
+    this.settled = true;
+    const oldTask = this.loadingTask;
+    this.loadingTask = task;
+    this.pdf = pdf;
+    this.numPages = pdf.numPages;
+    this.version = version;
+    if (oldTask) void oldTask.destroy().catch(() => {});
+    const first = proxies[0]!;
+    const base = first.getViewport({ scale: 1 });
+    this.fitScale = fitWidthScale(base.width, this.availableWidth());
+    this.scale = scaleAfterUpdate(this.scale, oldFitScale, this.fitScale);
+    this.buildSlots(base.width, base.height, first);
+    for (let index = 1; index < proxies.length; index++) {
+      const slot = this.slots[index]!;
+      slot.proxy = proxies[index]!;
+      this.sizeSlot(slot, slot.proxy);
+    }
+    this.applyScaleVar();
+    this.callbacks.onScale?.(this.scale, this.fitScale);
+    this.scroller.scrollTop = spotTop(this.pageBoxes(), spot);
+    this.scroller.scrollLeft = scrollLeft;
+    this.observe();
+    this.schedule();
+    void this.measureRemainingPages();
   }
 
   private buildSlots(width: number, height: number, first: PDFPageProxy): void {
@@ -188,11 +287,12 @@ export class PdfViewer {
 
   /** Real sizes of pages that differ from page 1, fetched in the background. */
   private async measureRemainingPages(): Promise<void> {
+    const generation = this.generation;
     for (const slot of this.slots) {
-      if (this.destroyed) return;
+      if (this.destroyed || generation !== this.generation) return;
       if (slot.sized) continue;
       const proxy = await this.pageProxy(slot).catch(() => null);
-      if (!proxy || this.destroyed) return;
+      if (!proxy || this.destroyed || generation !== this.generation) return;
       this.sizeSlot(slot, proxy);
       // Yield so measuring never blocks input.
       await new Promise((resolve) => setTimeout(resolve, 0));
@@ -289,14 +389,17 @@ export class PdfViewer {
   private async draw(slot: PageSlot): Promise<void> {
     const pdfjs = this.pdfjs;
     if (!pdfjs) return;
+    const generation = this.generation;
+    // Work for a document that reload() has replaced is dropped silently.
+    const stale = () => this.destroyed || generation !== this.generation;
     let proxy: PDFPageProxy;
     try {
       proxy = await this.pageProxy(slot);
     } catch (error) {
-      if (!this.destroyed && !isCancel(error)) this.callbacks.onError?.(error);
+      if (!stale() && !isCancel(error)) this.callbacks.onError?.(error);
       return;
     }
-    if (this.destroyed) return;
+    if (stale()) return;
     const scale = this.scale;
     const viewport = proxy.getViewport({ scale });
     const outputScale = outputScaleFor(viewport.width, viewport.height, window.devicePixelRatio || 1);
@@ -320,11 +423,11 @@ export class PdfViewer {
       canvas.width = 0;
       canvas.height = 0;
       if (slot.task === task) slot.task = null;
-      if (!isCancel(error) && !this.destroyed) this.callbacks.onError?.(error);
+      if (!isCancel(error) && !stale()) this.callbacks.onError?.(error);
       return;
     }
     if (slot.task === task) slot.task = null;
-    if (this.destroyed || !this.isNear(slot)) {
+    if (stale() || !this.isNear(slot)) {
       canvas.width = 0;
       canvas.height = 0;
       return;
@@ -598,6 +701,7 @@ export class PdfViewer {
     const task = this.loadingTask;
     this.loadingTask = null;
     this.pdf = null;
+    this.worker = null;
     if (task) void task.destroy().catch(() => {});
     if (this.workerHeld) {
       this.workerHeld = false;
