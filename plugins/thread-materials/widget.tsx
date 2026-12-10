@@ -113,7 +113,7 @@ function publishedLabel(published: NonNullable<Extract<GitChanges, { kind: "ok" 
  return !published.unreleased ? t.publishedSynced : p ? t.publishedProject(p.commits, p.threads) : t.publishedPending;
 }
 
-const clock = (at: number) => new Date(at).toLocaleTimeString(document.documentElement.lang || undefined, { hour: "2-digit", minute: "2-digit" });
+const clock = (at: number) => new Date(at).toLocaleTimeString(document.documentElement.lang || undefined, { hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
 
 /** Server line and check button: auto-check while the Git section is open (the host limits how often it really runs). */
 function ServerLine({ server, onCheck, visible, t }: { server: NonNullable<Extract<GitChanges, { kind: "ok" }>["server"]>; onCheck: (mode: "auto" | "now") => Promise<void>; visible: boolean; t: Dict }) {
@@ -130,7 +130,7 @@ function ServerLine({ server, onCheck, visible, t }: { server: NonNullable<Extra
  return <p className="tm-published-server">
   <span className="tm-published-server-text" title={server.subject ?? undefined}>
    {server.error ? <span className="tm-published-server-error">{t.serverError[server.error]}</span>
-    : <>{t.serverOn} {server.hash ? <code dir="ltr">{server.hash}</code> : "—"}{server.subject && <span className="tm-published-server-subject"> · {server.subject}</span>}</>}
+    : <>{t.serverOn} {server.hash ? <code dir="ltr">{server.hash}</code> : "—"}{server.subject && <span className="tm-published-server-subject">{server.subject}</span>}</>}
    <span className="tm-published-server-time"> · {when}</span>
   </span>
   <button type="button" className="tm-published-check" aria-label={t.serverCheck} title={t.serverCheck} aria-busy={checking} disabled={checking} onClick={() => void run("now")}>
