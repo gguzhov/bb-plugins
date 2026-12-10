@@ -130,8 +130,8 @@ function ServerLine({ server, onCheck, visible, t }: { server: NonNullable<Extra
  return <p className="tm-published-server">
   <span className="tm-published-server-text" title={server.subject ?? undefined}>
    {server.error ? <span className="tm-published-server-error">{t.serverError[server.error]}</span>
-    : <>{t.serverOn} {server.hash ? <code dir="ltr">{server.hash}</code> : "—"}{server.subject && <span className="tm-published-server-subject">{server.subject}</span>}</>}
-   <span className="tm-published-server-time"> · {when}</span>
+    : <>{t.serverOn} {server.hash ? <code dir="ltr">{server.hash}</code> : "—"}{server.subject && <span className="tm-published-server-subject"> · {server.subject}</span>}</>}
+   <span className="tm-published-server-time">{when}</span>
   </span>
   <button type="button" className="tm-published-check" aria-label={t.serverCheck} title={t.serverCheck} aria-busy={checking} disabled={checking} onClick={() => void run("now")}>
    {checking ? <span className="tm-spinner" aria-hidden /> : <Icon name="RefreshCw" aria-hidden />}
