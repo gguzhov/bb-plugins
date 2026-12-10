@@ -8,7 +8,7 @@ import { join } from "node:path";
 export type GitCommit = { hash: string; subject: string };
 // ref: the base branch on GitHub; counts and commits are what the thread has on top of it (or, when nothing, the latest published commits).
 // project: set when the counts cover every live thread branch of the bb project, not only this thread.
-export type PublishedGit = { ref: string; added: number | null; removed: number | null; commits: GitCommit[]; unreleased: boolean; project?: { commits: number; threads: number } };
+export type PublishedGit = { ref: string; added: number | null; removed: number | null; commits: GitCommit[]; unreleased: boolean; project?: { commits: number; threads: number; pending?: number } };
 export type FileCount = { path: string; added: number | null; removed: number | null };
 export type GitChanges =
  | { kind: "ok"; branch: string; base: "upstream" | "merge-base" | "head"; baseRef: string | null; added: number; removed: number; files: number; uncommitted: { added: number; removed: number; files: number }; unpushedCommits: number; truncated: boolean; elapsedMs: number; top?: FileCount[]; recentCommits?: GitCommit[]; published?: PublishedGit }
@@ -152,7 +152,10 @@ export async function loadProjectBranches(list: (offset: number, limit: number) 
  }
 }
 
-type ProjectUnreleased = { added: number; removed: number; count: number; threads: number; commits: GitCommit[] };
+// pending: of the unreleased changes, those already in the base branch on GitHub and waiting to be deployed (only with a deploy mark).
+type ProjectUnreleased = { added: number; removed: number; count: number; threads: number; pending: number; deployed: boolean; commits: GitCommit[] };
+// Deployed commit, set by the agent after a checked rollout: `git update-ref refs/bb/deployed <sha>`. Shared by every worktree; the plugin only reads it.
+export const DEPLOYED_REF = "refs/bb/deployed";
 // Keyed by the base tip, every counted branch tip and its root threads, so it is shared by all worktrees of the repository and recomputed only when one of them moves.
 const projectCache = new Map<string, Promise<ProjectUnreleased | null>>();
 
@@ -181,7 +184,8 @@ export function parseCandidates(out: string): Candidate[] {
 }
 
 /**
- * Ordinary commits of the project's branches that the base branch does not have. A commit is released when the base has the same
+ * Ordinary commits of the project's branches that the base branch does not have. With a deploy mark (an ancestor of the base) the
+ * target is the deployed commit instead: commits of the branches and of the base branch itself that are not deployed yet. A commit is released when the base has the same
  * change (patch-id) or a commit with the same author time and subject (a transplant whose conflicts were resolved keeps both).
  * The same rules merge copies of one change across branches (an executor's commit and its copy in the parent thread's branch).
  */
@@ -192,6 +196,10 @@ async function projectUnreleased(root: string, baseRef: string, branches: readon
  ]);
  if (!refs.ok || !baseTip.ok || !baseTip.out.trim()) return null;
  const base = baseTip.out.trim();
+ // A mark that is not a commit or not an ancestor of the base is ignored: the block falls back to the base branch.
+ const mark = await git(root, ["rev-parse", "--verify", "-q", DEPLOYED_REF + "^{commit}"], deadline);
+ const deployed = mark.ok && mark.out.trim() && (await git(root, ["merge-base", "--is-ancestor", mark.out.trim(), base], deadline)).ok ? mark.out.trim() : null;
+ const target = deployed ?? base;
  const tips = new Map<string, string>();
  for (const line of refs.out.split("\n")) {
   const m = /^([0-9a-f]{40,64}) refs\/heads\/(.+)$/.exec(line);
@@ -207,17 +215,22 @@ async function projectUnreleased(root: string, baseRef: string, branches: readon
   named.set(b.name, entry);
  }
  if (current.sha && !named.has(current.name)) named.set(current.name, { sha: current.sha, roots: new Set(["branch:" + current.name]) });
- const key = base + " " + [...named].map(([n, e]) => n + "=" + e.sha + ":" + [...e.roots].sort().join(",")).sort().join(" ");
+ const key = base + " " + (deployed ?? "no-mark") + " " + [...named].map(([n, e]) => n + "=" + e.sha + ":" + [...e.roots].sort().join(",")).sort().join(" ");
  const cached = projectCache.get(key);
  if (cached) return cached;
  const value = (async (): Promise<ProjectUnreleased | null> => {
   const shas = [...new Set([...named.values()].map(e => e.sha))];
   // One symmetric range per branch: git drops its commits whose change the base got after that branch's fork point.
-  const lists = await inPool(shas, 8, sha => git(root, ["rev-list", "--cherry-pick", "--right-only", "--no-merges", base + "..." + sha], deadline));
-  if (lists.some(l => !l.ok)) return null;
+  const [lists, onBase] = await Promise.all([
+   inPool(shas, 8, sha => git(root, ["rev-list", "--cherry-pick", "--right-only", "--no-merges", target + "..." + sha], deadline)),
+   // Base commits after the deploy mark count even when their thread branch is archived.
+   deployed ? git(root, ["rev-list", "--no-merges", deployed + ".." + base], deadline) : Promise.resolve({ ok: true, out: "" }),
+  ]);
+  if (lists.some(l => !l.ok) || !onBase.ok) return null;
   const perSha = new Map(shas.map((sha, i) => [sha, lists[i]!.out.split("\n").filter(Boolean)]));
-  const hashes = [...new Set([...perSha.values()].flat())];
-  if (!hashes.length) return { added: 0, removed: 0, count: 0, threads: 0, commits: [] };
+  const baseHashes = new Set(onBase.out.split("\n").filter(Boolean));
+  const hashes = [...new Set([...[...perSha.values()].flat(), ...baseHashes])];
+  if (!hashes.length) return { added: 0, removed: 0, count: 0, threads: 0, pending: 0, deployed: !!deployed, commits: [] };
   // no -n with --no-walk: it turns the list back into a history walk
   const [info, patch] = await Promise.all([
    git(root, ["log", "--no-walk=sorted", "--no-show-signature", "--no-notes", "--encoding=UTF-8", "--numstat", "--format=%x01%H%x09%h%x09%at%x09%s", ...diffFlags, ...hashes, "--"], deadline),
@@ -231,7 +244,7 @@ async function projectUnreleased(root: string, baseRef: string, branches: readon
   for (const line of ids.out.split("\n")) { const [id, hash] = line.split(" "); if (id && hash) patchOf.set(hash, id); }
   // Author time + subject of base commits since the oldest candidate; a transplant is committed no earlier than it was authored.
   const since = Math.min(...candidates.map(c => Number(c.at) || 0));
-  const baseLog = await git(root, ["log", "--no-merges", "--no-show-signature", "--no-notes", "--encoding=UTF-8", "--format=%at%x09%s", "--since=" + new Date(since * 1000).toISOString(), base, "--"], deadline);
+  const baseLog = await git(root, ["log", "--no-merges", "--no-show-signature", "--no-notes", "--encoding=UTF-8", "--format=%at%x09%s", "--since=" + new Date(since * 1000).toISOString(), target, "--"], deadline);
   if (!baseLog.ok) return null;
   const inBase = new Set(baseLog.out.split("\n").filter(Boolean));
   // Group copies of one change: union by patch-id or by author time + subject.
@@ -248,10 +261,11 @@ async function projectUnreleased(root: string, baseRef: string, branches: readon
   const released = new Set<number>();
   candidates.forEach((c, i) => { if (inBase.has(c.at + "\t" + c.subject)) released.add(find(i)); });
   // Candidates come newest first, so the first member of a group stands for it.
-  const kept: Candidate[] = [], live = new Set<string>(), groups = new Set<number>();
+  const kept: Candidate[] = [], live = new Set<string>(), groups = new Set<number>(), pendingGroups = new Set<number>();
   candidates.forEach((c, i) => {
    const g = find(i);
    if (released.has(g)) return;
+   if (baseHashes.has(c.hash)) pendingGroups.add(g);
    live.add(c.hash);
    if (!groups.has(g)) { groups.add(g); kept.push(c); }
   });
@@ -259,7 +273,7 @@ async function projectUnreleased(root: string, baseRef: string, branches: readon
   for (const e of named.values()) if (perSha.get(e.sha)!.some(h => live.has(h))) for (const r of e.roots) roots.add(r);
   return {
    added: kept.reduce((s, c) => s + c.added, 0), removed: kept.reduce((s, c) => s + c.removed, 0),
-   count: kept.length, threads: roots.size, commits: kept.slice(0, 3).map(c => ({ hash: c.short, subject: c.subject.slice(0, 240) })),
+   count: kept.length, threads: roots.size, pending: pendingGroups.size, deployed: !!deployed, commits: kept.slice(0, 3).map(c => ({ hash: c.short, subject: c.subject.slice(0, 240) })),
   };
  })();
  if (projectCache.size >= 20) projectCache.delete(projectCache.keys().next().value!);
@@ -327,7 +341,7 @@ export async function gitChanges(cwd: string, options: Options = {}): Promise<Gi
   ref: publishedBase.ref.slice(remoteRefPrefix.length),
   added: project.added, removed: project.removed,
   commits: project.count ? project.commits : publishedBase.commits, unreleased: project.count > 0,
-  project: { commits: project.count, threads: project.threads },
+  project: { commits: project.count, threads: project.threads, ...(project.deployed ? { pending: project.pending } : {}) },
  } : {
   ref: publishedBase.ref.slice(remoteRefPrefix.length),
   added: sameBase ? t.added + newLines : null, removed: sameBase ? t.removed : null,

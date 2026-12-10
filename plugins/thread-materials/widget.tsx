@@ -106,6 +106,13 @@ export function GitCommitList({ commits, limit, t, published = false }: { commit
  </div>;
 }
 
+/** Header label: with a deploy mark (project.pending set) "released" means deployed, otherwise on GitHub. */
+function publishedLabel(published: NonNullable<Extract<GitChanges, { kind: "ok" }>["published"]>, t: Dict): string {
+ const p = published.project;
+ if (p?.pending !== undefined) return published.unreleased ? t.publishedDeploy(p.commits, p.threads, p.pending) : t.publishedDeployed;
+ return !published.unreleased ? t.publishedSynced : p ? t.publishedProject(p.commits, p.threads) : t.publishedPending;
+}
+
 function GitDetails({ git, t }: { git: GitState; t: Dict }) {
  if (!git || git.kind !== "ok") {
   const message = !git ? t.gitLoading : git.kind === "not-git" ? t.notGit : git.kind === "no-env" ? t.noEnv : git.message;
@@ -118,7 +125,7 @@ function GitDetails({ git, t }: { git: GitState; t: Dict }) {
   { value: published.removed, sign: "−", label: t.publishedRemoved, tone: "del" },
  ];
  return <div className="tm-published-git">
-  <p className="tm-published-ref"><span className="tm-published-name"><Icon name="GitBranch" aria-hidden /><code dir="ltr">{published.ref}</code></span><span className="tm-published-state">{!published.unreleased ? t.publishedSynced : published.project ? t.publishedProject(published.project.commits, published.project.threads) : t.publishedPending}</span></p>
+  <p className="tm-published-ref"><span className="tm-published-name"><Icon name="GitBranch" aria-hidden /><code dir="ltr">{published.ref}</code></span><span className="tm-published-state">{publishedLabel(published, t)}</span></p>
   <p className="tm-published-lines">
    {counts.map(({ value, sign, label, tone }) => <span key={sign} className={value === null ? "tm-git-unknown" : "tm-git-" + tone}>
     <span className="sr-only">{label + ": " + (value ?? t.publishedCountUnavailable)}</span>

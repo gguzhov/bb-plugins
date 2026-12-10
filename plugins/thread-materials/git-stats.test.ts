@@ -350,3 +350,51 @@ test("project block: the label counts top-level threads, not branches", async ()
  const shared = await gitChanges(one, { branches: [{ name: "bb/one", root: "a" }, { name: "bb/one", root: "b" }, { name: "bb/two", root: "a" }] });
  assert.deepEqual(shared.kind === "ok" && shared.published?.project, { commits: 3, threads: 2 });
 });
+
+test("deploy mark behind the base: base commits after it wait for deployment and count", async () => {
+ const { w, one } = project();
+ sh(w, "update-ref", "refs/bb/deployed", "origin/main");
+ sh(w, "merge", "-q", "--no-edit", "--no-ff", "bb/one");
+ writeFileSync(join(w, "hotfix.txt"), lines(2));
+ sh(w, "add", "hotfix.txt"); sh(w, "commit", "-q", "-m", "bug: Срочная правка");
+ sh(w, "push", "-q", "origin", "main");
+ // bb/one is now on GitHub but not deployed; the hotfix has no thread branch at all.
+ const r = await gitChanges(one, { branches: two_roots });
+ assert.ok(r.kind === "ok");
+ const { commits, ...counts } = view(r);
+ assert.deepEqual(counts, { ref: "origin/main", added: 4 + 1 + 2 + 2, removed: 1, unreleased: true, project: { commits: 4, threads: 2, pending: 2 } });
+ // Three newest of the four (they share one second, so which three is not fixed).
+ assert.equal(commits?.length, 3);
+ assert.ok(commits?.every(s => ["фича: Первый тред", "bug: Второй тред", "ui: Второй тред ещё", "bug: Срочная правка"].includes(s)));
+});
+
+test("deploy mark equal to the base and empty thread branches: +0 -0, all deployed", async () => {
+ const w = repo();
+ sh(w, "worktree", "add", "-q", "--track", "-b", "bb/one", w + "-bb-one", "origin/main");
+ sh(w, "update-ref", "refs/bb/deployed", "origin/main");
+ const r = await gitChanges(w + "-bb-one", { branches: [{ name: "bb/one", root: "t1" }] });
+ assert.ok(r.kind === "ok");
+ assert.deepEqual([r.published?.added, r.published?.removed, r.published?.unreleased, r.published?.project], [0, 0, false, { commits: 0, threads: 0, pending: 0 }]);
+ assert.deepEqual(r.published?.commits, parseLogShort(w));
+});
+
+test("no deploy mark: counts against the base branch as before", async () => {
+ const { w, one } = project();
+ // A mark equal to the base gives the same counts; removing it must not reuse that cached answer.
+ sh(w, "update-ref", "refs/bb/deployed", "origin/main");
+ const marked = await gitChanges(one, { branches: two_roots });
+ assert.deepEqual(marked.kind === "ok" && marked.published?.project, { commits: 3, threads: 2, pending: 0 });
+ sh(w, "update-ref", "-d", "refs/bb/deployed");
+ const r = await gitChanges(one, { branches: two_roots });
+ assert.deepEqual(r.kind === "ok" && r.published?.project, { commits: 3, threads: 2 });
+});
+
+test("a deploy mark that is not an ancestor of the base or not a commit is ignored", async () => {
+ const { w, one, two } = project();
+ sh(w, "update-ref", "refs/bb/deployed", sh(two, "rev-parse", "HEAD").trim());
+ const off = await gitChanges(one, { branches: two_roots });
+ assert.deepEqual(off.kind === "ok" && off.published?.project, { commits: 3, threads: 2 });
+ sh(w, "update-ref", "refs/bb/deployed", sh(w, "rev-parse", "origin/main^{tree}").trim());
+ const tree = await gitChanges(one, { branches: two_roots });
+ assert.deepEqual(tree.kind === "ok" && tree.published?.project, { commits: 3, threads: 2 });
+});

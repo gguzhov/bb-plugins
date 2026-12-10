@@ -53,3 +53,15 @@ test("project label: commit and thread counts with plural forms", () => {
  assert.equal(DICT.en.publishedProject(1, 1), "Not released: 1 commit in 1 thread");
  assert.equal(DICT.en.publishedProject(5, 2), "Not released: 5 commits in 2 threads");
 });
+
+test("deploy labels: waiting on GitHub, threads only when there are any, all deployed", () => {
+ assert.equal(DICT.ru.publishedDeploy(65, 6, 12), "Не выпущено: 65 коммитов в 6 тредах · на GitHub ждут выкладки: 12");
+ assert.equal(DICT.ru.publishedDeploy(5, 1, 0), "Не выпущено: 5 коммитов в 1 треде");
+ assert.equal(DICT.ru.publishedDeploy(3, 0, 2), "Не выпущено: 3 коммита · на GitHub ждут выкладки: 2");
+ assert.equal(DICT.ru.publishedDeploy(12, 0, 12), "Ждут выкладки: 12 коммитов");
+ assert.equal(DICT.ru.publishedDeploy(1, 1, 1), "Ждут выкладки: 1 коммит");
+ assert.equal(DICT.ru.publishedDeployed, "Всё выпущено");
+ assert.equal(DICT.en.publishedDeploy(65, 6, 12), "Not released: 65 commits in 6 threads · on GitHub awaiting deploy: 12");
+ assert.equal(DICT.en.publishedDeploy(1, 0, 1), "Awaiting deploy: 1 commit");
+ assert.equal(DICT.en.publishedDeployed, "All deployed");
+});

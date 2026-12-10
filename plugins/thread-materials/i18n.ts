@@ -77,6 +77,10 @@ const en = {
  publishedUnavailable: "Published branch is unavailable.",
  publishedPending: "Not released yet", publishedSynced: "All on GitHub",
  publishedProject: (commits: number, threads: number) => "Not released: " + commits + " " + pl("en", commits, ["commit", "commits"], ["", "", ""]) + " in " + threads + " " + pl("en", threads, ["thread", "threads"], ["", "", ""]),
+ // With a deploy mark: pending are the unreleased commits already on GitHub; threads 0 means they are only in the base branch.
+ publishedDeploy: (commits: number, threads: number, pending: number) => pending === commits ? "Awaiting deploy: " + commits + " " + pl("en", commits, ["commit", "commits"], ["", "", ""])
+  : "Not released: " + commits + " " + pl("en", commits, ["commit", "commits"], ["", "", ""]) + (threads ? " in " + threads + " " + pl("en", threads, ["thread", "threads"], ["", "", ""]) : "") + (pending ? " · on GitHub awaiting deploy: " + pending : ""),
+ publishedDeployed: "All deployed",
  publishedAdded: "Added lines",
  publishedRemoved: "Removed lines",
  publishedCountUnavailable: "unavailable",
@@ -163,6 +167,9 @@ const ru: Dict = {
  publishedUnavailable: "Опубликованная ветка недоступна.",
  publishedPending: "Ещё не выпущено", publishedSynced: "Всё на GitHub",
  publishedProject: (commits, threads) => "Не выпущено: " + commits + " " + pluralRu(commits, "коммит", "коммита", "коммитов") + " в " + threads + " " + pluralRu(threads, "треде", "тредах", "тредах"),
+ publishedDeploy: (commits, threads, pending) => pending === commits ? "Ждут выкладки: " + commits + " " + pluralRu(commits, "коммит", "коммита", "коммитов")
+  : "Не выпущено: " + commits + " " + pluralRu(commits, "коммит", "коммита", "коммитов") + (threads ? " в " + threads + " " + pluralRu(threads, "треде", "тредах", "тредах") : "") + (pending ? " · на GitHub ждут выкладки: " + pending : ""),
+ publishedDeployed: "Всё выпущено",
  publishedAdded: "Добавлено строк",
  publishedRemoved: "Удалено строк",
  publishedCountUnavailable: "нет данных",
