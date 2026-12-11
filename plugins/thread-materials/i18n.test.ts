@@ -65,3 +65,13 @@ test("deploy labels: waiting on GitHub, threads only when there are any, all dep
  assert.equal(DICT.en.publishedDeploy(1, 0, 1), "Awaiting deploy: 1 commit");
  assert.equal(DICT.en.publishedDeployed, "All deployed");
 });
+
+test("rollback task: full hash, subject and the date the commit ran on the server", async () => {
+ const { rollbackTask, dateTime } = await import("./i18n.ts");
+ const hash = "7d28f9c9" + "0".repeat(32), at = Date.UTC(2026, 11, 10, 7, 38);
+ const ru = rollbackTask("ru", { hash, subject: "docs: правила", since: at, until: null }, "Europe/Moscow");
+ assert.equal(ru, "Откати production этого проекта на коммит " + hash + " («docs: правила»), он работал на сервере с 10 дек, 10:38. Действуй по правилам отката проекта из ARCHITECTURE.md и документов выпуска: проверь совместимость миграций и данных, сделай резервную точку, после отката проверь сервер и назови работающий коммит. Если откат небезопасен, остановись и объясни почему.");
+ assert.match(rollbackTask("ru", { hash, subject: "x", since: null, until: at }, "Europe/Moscow"), /работал на сервере до 10 дек, 10:38\./);
+ assert.match(rollbackTask("en", { hash, subject: "x", since: at, until: null }, "Europe/Moscow"), new RegExp("commit " + hash + ' \\("x"\\); it ran on the server since Dec 10, 10:38\\.'));
+ assert.equal(dateTime(at, "ru", "UTC"), "10 дек, 07:38");
+});

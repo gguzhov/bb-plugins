@@ -2,7 +2,7 @@ import { defineRpcContract, defineCli, cliCommand, type BbPluginApi } from "@get
 import { z } from "zod";
 import { extract, material, materialKey, mergeMaterials, type Material } from "./model";
 import { changeDisposition, projectDispositions, type Dispositions } from "./disposition";
-import { SERVER_TEXT, resolveLang, type Lang } from "./i18n";
+import { SERVER_TEXT, resolveLang, rollbackTask, type Lang } from "./i18n";
 import { executorDeleteAction, visibleExecutors, AGENT_EVENT_TYPES, applyActions, applyEvents, deriveSubagents, emptyLog, ticketsFromPlans, sortExecutors, threadState, resolveModel, type Action, type AgentLog, type Executor, type PlanTicket, type ThreadEvent } from "./agents";
 import { hostContract, gitChangesSchema } from "./host-contract";
 import { loadProjectBranches } from "./git-stats";
@@ -21,6 +21,8 @@ export const rpcContract=defineRpcContract({
  disposition:{input:z.object({threadId:threadIdSchema,item:itemSchema,action:z.enum(["archive","delete","restore"])}),output:z.boolean()},
  git:{input:z.object({threadId:threadIdSchema}),output:gitOutput},
  checkServer:{input:z.object({threadId:threadIdSchema,mode:z.enum(["auto","now"])}),output:z.object({ran:z.boolean()})},
+ /** Sends the thread's agent a rollback task for an earlier server commit from the deploy journal. The plugin itself never touches the server. */
+ rollback:{input:z.object({threadId:threadIdSchema,hash:z.string().regex(/^[a-f0-9]{40}([a-f0-9]{24})?$/),lang:z.enum(["en","ru"])}),output:z.object({sent:z.boolean()})},
  /** Names of the thread's background executors by launch order (the same names the widget shows). For task-queue's card. */
  agentNames:{input:z.object({threadId:threadIdSchema}),output:z.object({agents:z.array(z.object({id:z.string(),title:z.string(),name:z.string(),ordinal:z.number(),kind:z.enum(["subagent","thread"]),state:z.enum(["running","done","error","stopped"]),model:z.string().nullable(),startedAt:z.number().nullable(),keys:z.array(z.string())}))})},
  add:{input:addSchema,output:itemSchema},remove:{input:z.object({threadId:threadIdSchema,id:z.string().max(5000)}),output:z.boolean()}
@@ -45,6 +47,8 @@ export default function plugin(bb:BbPluginApi){
  const modelCache=new Map<string,{expires:number;model: {model?:string;reasoningEffort?:string}}>();
  const thumbnailCache=new Map<string,{expires:number;dataUrl:string|null}>();
  const host=bb.hosts.experimental_client({contract:hostContract});
+ /** Rollback tasks already sent, by thread and journal entry: a second press never sends again. */
+ const rollbacks=new Set<string>();
  const gitCache=new Map<string,{expires:number;value:Promise<z.infer<typeof gitOutput>>}>();
  const agentSync=new Map<string,Promise<{log:AgentLog;partial:boolean}>>();
  /** Folds the thread's new events into its stored executor log; the log survives reloads. */
@@ -263,6 +267,18 @@ export default function plugin(bb:BbPluginApi){
    const r=await host.call("checkServer",{path:env.path,mode},{hostId:env.hostId,timeoutMs:30000}).catch(()=>({ran:false}));
    if(r.ran)gitCache.clear();
    return r;
+  },
+  rollback:async({threadId,hash,lang})=>{
+   for(const key of [...gitCache.keys()])gitCache.delete(key);
+   const git=await gitFor(threadId);
+   const entry=git.kind==="ok"?git.server?.history.find(e=>e.hash===hash):undefined;
+   if(!entry)throw new Error("This commit is not in the rollback list");
+   const key=threadId+":"+entry.hash+":"+entry.since;
+   if(rollbacks.has(key))return {sent:false};
+   rollbacks.add(key);
+   try{await bb.sdk.threads.send({threadId,input:[{type:"text",text:rollbackTask(lang,entry),mentions:[]}],mode:"queue-if-active"});}
+   catch(error){rollbacks.delete(key);throw error;}
+   return {sent:true};
   },
   agentNames:({threadId})=>agentNames(threadId),
   thumbnail:async({threadId,item})=>{

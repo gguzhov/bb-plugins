@@ -58,3 +58,15 @@ test("hover card goes under its anchor, above it when there is no room, and stay
  const wide = placePopover({ top: 10, bottom: 40, left: 0, right: 30 }, { width: 380, height: 50 }, vp);
  assert.ok(wide.left >= 8 && wide.left + 380 <= 400 - 8 + 0.5);
 });
+
+test("rollback button: nothing is sent without a confirmed yes; a sent task cannot be sent again", async () => {
+ const { rollbackStep } = await import("./widget-state.ts");
+ assert.equal(rollbackStep("idle", "yes"), "idle", "yes without the confirmation step does not send");
+ assert.equal(rollbackStep("idle", "press"), "confirm");
+ assert.equal(rollbackStep("confirm", "cancel"), "idle");
+ assert.equal(rollbackStep("confirm", "yes"), "sending");
+ assert.equal(rollbackStep("sending", "yes"), "sending", "a second yes while sending is ignored");
+ assert.equal(rollbackStep("sending", "fail"), "confirm");
+ assert.equal(rollbackStep("sending", "done"), "sent");
+ for (const a of ["press", "yes", "cancel", "fail"] as const) assert.equal(rollbackStep("sent", a), "sent");
+});

@@ -114,6 +114,50 @@ test("git refuses any other write or config read", async () => {
  const { w } = project();
  assert.throws(() => git(w, ["update-ref", "refs/heads/main", "0".repeat(40)], Date.now() + 1000), /only allowed for the deploy mark/);
  assert.throws(() => git(w, ["update-ref", "refs/bb/deployed", "HEAD"], Date.now() + 1000), /only allowed for the deploy mark/);
+ assert.throws(() => git(w, ["update-ref", "--create-reflog", "-m", "bb: server check", "refs/heads/main", "0".repeat(40)], Date.now() + 1000), /only allowed for the deploy mark/);
+ assert.throws(() => git(w, ["update-ref", "--create-reflog", "-m", "other", "refs/bb/deployed", "0".repeat(40)], Date.now() + 1000), /only allowed for the deploy mark/);
  assert.throws(() => git(w, ["update-ref", "-d", "refs/bb/deployed"], Date.now() + 1000), /only allowed for the deploy mark/);
  assert.throws(() => git(w, ["config", "core.hooksPath", "/tmp"], Date.now() + 1000), /only allowed to read/);
+});
+
+test("journal: a move of the server commit is one line; the rollback list has the earlier commits, newest first, without the current one", async () => {
+ const { w, one, sha } = project();
+ const [a, b, c] = [sha("origin/main~2"), sha("origin/main~1"), sha("origin/main")];
+ // A mark set by hand before the journal existed: it shows up as the first entry, "until" the first noticed move.
+ sh(w, "update-ref", "refs/bb/deployed", a);
+ setCommand(w, "echo " + b);
+ await checkServer(one, "now");
+ await checkServer(one, "now"); // same commit again: no new line
+ setCommand(w, "echo " + c);
+ await checkServer(one, "now");
+ const log = sh(w, "reflog", "show", "--format=%H %gs", "refs/bb/deployed").split("\n");
+ assert.deepEqual(log, [c + " bb: server check", b + " bb: server check"]);
+ const info = await serverInfo(one);
+ assert.equal(info?.hash, c.slice(0, 7));
+ assert.deepEqual(info?.history.map(e => [e.hash, e.short, e.subject, e.since === null, e.until === null]), [[b, b.slice(0, 7), "commit 2", false, false], [a, a.slice(0, 7), "commit 1", true, false]]);
+ // Rolled back to b: b leaves the list, c appears, nothing repeats.
+ setCommand(w, "echo " + b);
+ await checkServer(one, "now");
+ assert.deepEqual((await serverInfo(one))?.history.map(e => e.hash), [c, a]);
+});
+
+test("journal parsing: oldest first in, newest first out, without the current commit and repeats; junk lines skipped", async () => {
+ const { parseDeployLog } = await import("./deploy-check.ts");
+ const [z, a, b, c] = ["0", "a", "b", "c"].map(x => x.repeat(40));
+ const line = (o: string, n: string, t: number, msg = "bb: server check") => o + " " + n + " Some One <s@o> " + t + " +0300\t" + msg;
+ const log = [line(z, a, 100), "garbage", line(a, b, 200), line(b, a, 300, "manual 999 +0000\tx"), line(a, c, 400)].join("\n");
+ assert.deepEqual(parseDeployLog(log, c), [{ hash: a, since: 300000, until: 400000 }, { hash: b, since: 200000, until: 300000 }]);
+ assert.deepEqual(parseDeployLog(line(a, b, 100), b), [{ hash: a, since: null, until: 100000 }]);
+ assert.deepEqual(parseDeployLog("", null), []);
+});
+
+test("after a host restart the last journal line stands in for the time of the last successful check", async () => {
+ const { w, one, sha } = project();
+ setCommand(w, "echo " + sha("origin/main"));
+ const before = Date.now();
+ await checkServer(one, "now");
+ // A fresh module instance has no in-memory state: what a restarted host sees.
+ const fresh = await import("./deploy-check.ts?restart=" + Date.now());
+ const info = await fresh.serverInfo(one);
+ assert.ok(info?.checkedAt && info.checkedAt >= Math.floor(before / 1000) * 1000 && info.checkedAt <= Date.now());
 });

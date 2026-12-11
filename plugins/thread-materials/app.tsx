@@ -208,6 +208,7 @@ function Materials({threadId,environment,widget=false,archiveOnly=false}:Experim
  <div data-tm-section="source">{panelList("source")}</div>
  </>}
  {widget&&<ChatWidget threadId={threadId} data={data} git={git} lang={lang} t={t} visible={visibleNow} error={errorBox}
+  onRollback={async hash=>{await rpc.call("rollback",{threadId,hash,lang});}}
   onCheckServer={async mode=>{const r=await rpc.call("checkServer",{threadId,mode});if(r.ran){gitMemo.delete(threadId);await reloadGit();}}}
   openAll={section=>{panel.openTab({tab,target:section});}} openThread={id=>navigate.toThread(id)} showInChat={showInChat}
   onDeleteExecutor={async id=>{await rpc.call("deleteExecutor",{threadId,id});deletedExecutors.current.add(id);for(const key of snapMemo.keys())if(key.startsWith(threadId+":"))snapMemo.delete(key);setData(prev=>prev?{...prev,executors:prev.executors.filter(x=>x.id!==id)}:prev);await load();}}

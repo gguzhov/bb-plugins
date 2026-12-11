@@ -29,7 +29,7 @@ type Options = { timeoutMs?: number; untrackedLimit?: number; branches?: readonl
 export function git(cwd: string, args: string[], deadline: number, input?: string): Promise<{ ok: boolean; out: string }> {
  if (!(GIT_COMMANDS as readonly string[]).includes(args[0])) throw new Error("git " + args[0] + " is not allowed");
  // The only writes: the deploy mark, to a full commit hash; the only config read: the local server command.
- if (args[0] === "update-ref" && !(args.length === 3 && args[1] === "refs/bb/deployed" && /^[0-9a-f]{40}([0-9a-f]{24})?$/.test(args[2]!))) throw new Error("git update-ref is only allowed for the deploy mark");
+ if (args[0] === "update-ref" && !(args.length === 6 && args[1] === "--create-reflog" && args[2] === "-m" && args[3] === "bb: server check" && args[4] === "refs/bb/deployed" && /^[0-9a-f]{40}([0-9a-f]{24})?$/.test(args[5]!))) throw new Error("git update-ref is only allowed for the deploy mark");
  if (args[0] === "config" && args.join(" ") !== "config --local --get bb.deployedCommand") throw new Error("git config is only allowed to read bb.deployedCommand");
  const timeout = Math.max(500, deadline - Date.now());
  return new Promise(resolve => {
@@ -158,7 +158,7 @@ export async function loadProjectBranches(list: (offset: number, limit: number) 
 
 // pending: of the unreleased changes, those already in the base branch on GitHub and waiting to be deployed (only with a deploy mark).
 type ProjectUnreleased = { added: number; removed: number; count: number; threads: number; pending: number; deployed: boolean; commits: GitCommit[] };
-// Deployed commit, set by the agent after a checked rollout: `git update-ref refs/bb/deployed <sha>`. Shared by every worktree; the plugin only reads it.
+// Deployed commit: set by the plugin from the server command (deploy-check.ts, with a reflog journal) or by the agent after a checked rollout. Shared by every worktree.
 export const DEPLOYED_REF = "refs/bb/deployed";
 // Keyed by the base tip, every counted branch tip and its root threads, so it is shared by all worktrees of the repository and recomputed only when one of them moves.
 const projectCache = new Map<string, Promise<ProjectUnreleased | null>>();

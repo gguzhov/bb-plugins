@@ -65,3 +65,13 @@ export function placePopover(anchor: { top: number; bottom: number; left: number
  const left = Math.min(Math.max(8, anchor.right - size.width), Math.max(8, viewport.width - size.width - 8));
  return { top: Math.max(8, Math.min(top, viewport.height - size.height - 8)), left };
 }
+
+/** The rollback button: press asks to confirm; only a confirmed "yes" sends; a sent task stays sent. */
+export type RollbackStep = "idle" | "confirm" | "sending" | "sent";
+export function rollbackStep(step: RollbackStep, action: "press" | "cancel" | "yes" | "done" | "fail"): RollbackStep {
+ if (action === "press") return step === "idle" ? "confirm" : step;
+ if (action === "cancel") return step === "confirm" ? "idle" : step;
+ if (action === "yes") return step === "confirm" ? "sending" : step;
+ if (action === "done") return step === "sending" ? "sent" : step;
+ return step === "sending" ? "confirm" : step;
+}

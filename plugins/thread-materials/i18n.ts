@@ -85,6 +85,11 @@ const en = {
  serverOn: "On server:",
  serverChecked: (time: string) => "checked " + time,
  serverLastOk: (time: string) => "last success " + time,
+ sharedCommit: "Common commit", sharedCommitHint: "on GitHub and running on the server",
+ unreleasedTitle: "Not released", rollbackTitle: "Can roll back to",
+ rollbackSince: (when: string) => "on server since " + when, rollbackUntil: (when: string) => "on server until " + when,
+ rollback: "Roll back", rollbackConfirm: (hash: string) => "Roll back to " + hash + "?", rollbackYes: "Roll back",
+ rollbackSending: "Sending…", rollbackSent: "Task sent", rollbackError: "Could not send the task. Try again.",
  serverNotChecked: "not checked yet",
  serverError: { failed: "Server did not answer", timeout: "Server did not answer in 15 s", "bad-output": "Server did not return a commit", "not-found": "Server commit not found in the project", "not-ancestor": "Server commit is not in the base branch" },
  publishedAdded: "Added lines",
@@ -179,7 +184,12 @@ const ru: Dict = {
  serverCheck: "Проверить сервер",
  serverOn: "На сервере:",
  serverChecked: time => "проверено " + time,
- serverLastOk: time => "удачно " + time,
+ serverLastOk: time => "последняя удачная " + time,
+ sharedCommit: "Общий коммит", sharedCommitHint: "есть на GitHub и работает на сервере",
+ unreleasedTitle: "Не выпущено", rollbackTitle: "Можно откатиться",
+ rollbackSince: when => "на сервере с " + when, rollbackUntil: when => "на сервере до " + when,
+ rollback: "Откатиться", rollbackConfirm: hash => "Откатить на " + hash + "?", rollbackYes: "Откатить",
+ rollbackSending: "Отправляю…", rollbackSent: "Задание отправлено", rollbackError: "Не удалось отправить задание. Попробуйте ещё раз.",
  serverNotChecked: "ещё не проверено",
  serverError: { failed: "Сервер не ответил", timeout: "Сервер не ответил за 15 с", "bad-output": "Сервер вернул не коммит", "not-found": "Коммит сервера не найден в проекте", "not-ancestor": "Коммит сервера не из базовой ветки" },
  publishedAdded: "Добавлено строк",
@@ -246,6 +256,24 @@ const ru: Dict = {
 
 export const DICT: Record<Lang, Dict> = { en, ru };
 export const dict = (lang: Lang): Dict => DICT[lang];
+
+/** "11 дек, 12:38" / "Dec 11, 12:38": day, short month without a dot, 24-hour time in the local zone. */
+export function dateTime(at: number, lang: Lang, timeZone?: string): string {
+ const part = (o: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat(lang === "ru" ? "ru-RU" : "en-US", { ...o, timeZone }).format(at);
+ const day = part({ day: "numeric" }), month = part({ month: "short" }).replace(/\.$/, "");
+ return (lang === "ru" ? day + " " + month : month + " " + day) + ", " + part({ hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+}
+
+/** The message the rollback button sends to the thread's agent. */
+export function rollbackTask(lang: Lang, entry: { hash: string; subject: string | null; since: number | null; until: number | null }, timeZone?: string): string {
+ const subject = entry.subject ?? "";
+ if (lang === "ru") {
+  const when = entry.since !== null ? "с " + dateTime(entry.since, lang, timeZone) : entry.until !== null ? "до " + dateTime(entry.until, lang, timeZone) : "раньше";
+  return "Откати production этого проекта на коммит " + entry.hash + " («" + subject + "»), он работал на сервере " + when + ". Действуй по правилам отката проекта из ARCHITECTURE.md и документов выпуска: проверь совместимость миграций и данных, сделай резервную точку, после отката проверь сервер и назови работающий коммит. Если откат небезопасен, остановись и объясни почему.";
+ }
+ const when = entry.since !== null ? "since " + dateTime(entry.since, lang, timeZone) : entry.until !== null ? "until " + dateTime(entry.until, lang, timeZone) : "earlier";
+ return "Roll production of this project back to commit " + entry.hash + " (\"" + subject + "\"); it ran on the server " + when + ". Follow the project's rollback rules from ARCHITECTURE.md and the release docs: check that migrations and data are compatible, make a backup point, check the server after the rollback and name the running commit. If the rollback is unsafe, stop and explain why.";
+}
 
 /** Server-side strings (CLI, errors, notices) follow the same setting. */
 export const SERVER_TEXT: Record<Lang, { notArtifact: string; limit: string; indexLimited: string; partialHistory: string; notFound: string; badPath: string }> = {

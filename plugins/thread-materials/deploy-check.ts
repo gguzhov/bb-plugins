@@ -1,13 +1,19 @@
 // Which commit runs on the server. The command comes only from the repository's local git config
 // (`git config bb.deployedCommand '<shell command printing the running commit hash>'`), never from tracked files.
-// Runs on the environment's host. The only write is `git update-ref refs/bb/deployed <checked full hash>`.
+// Runs on the environment's host. The only write is `git update-ref --create-reflog -m "bb: server check" refs/bb/deployed <checked full hash>`;
+// the ref's reflog is the deploy journal: every move the plugin notices is one line with its time.
 import { execFile } from "node:child_process";
-import { resolve } from "node:path";
+import { open } from "node:fs/promises";
+import { join, resolve } from "node:path";
 import { DEPLOYED_REF, git, publishedBaseRef } from "./git-stats.ts";
 
 export type ServerFailure = "failed" | "timeout" | "bad-output" | "not-found" | "not-ancestor";
 // hash/subject: the deploy mark; checkedAt: last successful check in this host process; error: the last attempt failed.
-export type ServerInfo = { hash: string | null; subject: string | null; checkedAt: number | null; error: ServerFailure | null; checking: boolean };
+// history: earlier server commits from the journal, newest first, for the rollback list.
+export type DeployEntry = { hash: string; short: string; subject: string | null; since: number | null; until: number | null };
+export type ServerInfo = { hash: string | null; subject: string | null; checkedAt: number | null; error: ServerFailure | null; checking: boolean; history: DeployEntry[] };
+export const DEPLOY_LOG_MESSAGE = "bb: server check";
+export const HISTORY_LIMIT = 3;
 
 export const AUTO_INTERVAL_MS = 10 * 60 * 1000;
 export const AUTO_AFTER_PUSH_MS = 60 * 1000;
@@ -56,7 +62,8 @@ async function runCheck(root: string, cmd: string, base: string, timeoutMs: numb
  if (!full.ok || !full.out.trim()) return "not-found";
  const sha = full.out.trim();
  if (!(await git(root, ["merge-base", "--is-ancestor", sha, base], deadline)).ok) return "not-ancestor";
- return (await git(root, ["update-ref", DEPLOYED_REF, sha], deadline)).ok ? null : "failed";
+ // git skips the reflog line when the mark already points there, so the journal has one line per move.
+ return (await git(root, ["update-ref", "--create-reflog", "-m", DEPLOY_LOG_MESSAGE, DEPLOYED_REF, sha], deadline)).ok ? null : "failed";
 }
 
 /**
@@ -92,13 +99,57 @@ export async function checkServer(path: string, mode: "auto" | "now", options: O
  return { ran: await state.running };
 }
 
+const ZERO = /^0+$/;
+/**
+ * Journal lines (`<old> <new> <ident> <unix time> <tz>\t<message>`, oldest first) -> earlier server commits, newest first,
+ * without `current` and each commit once. The first line's old value (a mark set before the journal existed) has no start time.
+ */
+export function parseDeployLog(log: string, current: string | null): { hash: string; since: number | null; until: number | null }[] {
+ const events: { hash: string; since: number | null; until: number | null }[] = [];
+ for (const line of log.split("\n")) {
+  const m = /^([0-9a-f]{40,64}) ([0-9a-f]{40,64}) [^\t]* (\d+) [+-]\d{4}(?:\t|$)/.exec(line);
+  if (!m) continue;
+  const at = Number(m[3]) * 1000;
+  if (!events.length && !ZERO.test(m[1]!)) events.push({ hash: m[1]!, since: null, until: at });
+  if (events.length) events[events.length - 1]!.until = at;
+  if (!ZERO.test(m[2]!)) events.push({ hash: m[2]!, since: at, until: null });
+ }
+ const seen = new Set(current ? [current] : []);
+ return events.reverse().filter(e => !seen.has(e.hash) && !!seen.add(e.hash));
+}
+
+/** The journal's tail (the last 64 KB); empty when there is none (a mark set by hand, a reftable repository). */
+async function readDeployLog(commonDir: string): Promise<string> {
+ const file = await open(join(commonDir, "logs", DEPLOYED_REF), "r").catch(() => null);
+ if (!file) return "";
+ try {
+  const { size } = await file.stat();
+  const length = Math.min(size, OUTPUT_LIMIT);
+  const { buffer } = await file.read(Buffer.alloc(length), 0, length, size - length);
+  const text = buffer.toString("utf8");
+  return size > length ? text.slice(text.indexOf("\n") + 1) : text;
+ } finally { await file.close(); }
+}
+
 /** The server line for the block; undefined when the project has no server command. */
 export async function serverInfo(path: string): Promise<ServerInfo | undefined> {
  const deadline = Date.now() + 5000;
  const at = await repo(path, deadline);
  if (!at || !(await command(at.root, deadline))) return undefined;
- const mark = await git(at.root, ["log", "-1", "--no-show-signature", "--no-notes", "--encoding=UTF-8", "-z", "--format=%h%x00%s", DEPLOYED_REF + "^{commit}", "--"], deadline);
- const [hash, subject] = mark.ok && mark.out ? mark.out.split("\0") : [];
+ const mark = await git(at.root, ["log", "-1", "--no-show-signature", "--no-notes", "--encoding=UTF-8", "-z", "--format=%H%x00%h%x00%s", DEPLOYED_REF + "^{commit}", "--"], deadline);
+ const [full, hash, subject] = mark.ok && mark.out ? mark.out.split("\0") : [];
  const state = states.get(at.key);
- return { hash: hash || null, subject: subject ? subject.slice(0, 240) : null, checkedAt: state?.checkedAt ?? null, error: state?.error ?? null, checking: !!state?.running };
+ const log = await readDeployLog(at.key).catch(() => "");
+ const history: DeployEntry[] = [];
+ for (const entry of parseDeployLog(log, full || null)) {
+  if (history.length >= HISTORY_LIMIT) break;
+  const c = await git(at.root, ["log", "-1", "--no-show-signature", "--no-notes", "--encoding=UTF-8", "-z", "--format=%h%x00%s", entry.hash + "^{commit}", "--"], deadline);
+  if (!c.ok || !c.out) continue; // the commit is gone from the repository: nothing to roll back to
+  const [short, title] = c.out.split("\0");
+  history.push({ ...entry, short: short!, subject: title ? title.slice(0, 240) : null });
+ }
+ // After a host restart the last journal line for the current mark is the latest success we know of.
+ const last = log.trimEnd().split("\n").at(-1)?.match(/^[0-9a-f]+ ([0-9a-f]+) [^\t]* (\d+) [+-]\d{4}(?:\t|$)/);
+ const logged = last && full && last[1] === full ? Number(last[2]) * 1000 : null;
+ return { hash: hash || null, subject: subject ? subject.slice(0, 240) : null, checkedAt: state?.checkedAt ?? logged, error: state?.error ?? null, checking: !!state?.running, history };
 }

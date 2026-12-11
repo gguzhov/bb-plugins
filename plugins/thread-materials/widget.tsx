@@ -7,8 +7,8 @@ import type { Material } from "./model";
 import type { GitChanges } from "./git-stats";
 import { executorDeleteAction, actionText, cardRows, elapsedMs, executorCounts, executorSummary, formatCalls, formatClock, formatDuration, formatTokens, resolveModel, stateLabel, ticketCodes, type Executor } from "./agents";
 import { explainError } from "./agent-error";
-import { commitPresentation, displayAgentName, type Dict, type Lang } from "./i18n";
-import { chipSummary, placePopover, readState, toggle, visibleRows, writeState, type SectionId, type WidgetState } from "./widget-state";
+import { commitPresentation, dateTime, displayAgentName, type Dict, type Lang } from "./i18n";
+import { chipSummary, placePopover, readState, rollbackStep, toggle, visibleRows, writeState, type RollbackStep, type SectionId, type WidgetState } from "./widget-state";
 import { isImageHref, MaterialIcon, useThumbnail } from "./MaterialIcon";
 import { CARD_SCAN_EVENT } from "./card-chrome";
 
@@ -113,12 +113,13 @@ function publishedLabel(published: NonNullable<Extract<GitChanges, { kind: "ok" 
  return !published.unreleased ? t.publishedSynced : p ? t.publishedProject(p.commits, p.threads) : t.publishedPending;
 }
 
-const clock = (at: number) => new Date(at).toLocaleTimeString(document.documentElement.lang || undefined, { hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+type ServerState = NonNullable<Extract<GitChanges, { kind: "ok" }>["server"]>;
+type DeployEntry = ServerState["history"][number];
 
-/** Server line and check button: auto-check while the Git section is open (the host limits how often it really runs). */
-function ServerLine({ server, onCheck, visible, t }: { server: NonNullable<Extract<GitChanges, { kind: "ok" }>["server"]>; onCheck: (mode: "auto" | "now") => Promise<void>; visible: boolean; t: Dict }) {
+/** "Common commit": the commit on GitHub that runs on the server, when it was checked, and the check button. Auto-checks while the Git section is open (the host limits how often it really runs). */
+function ServerGroup({ server, onCheck, visible, t, lang }: { server: ServerState; onCheck: (mode: "auto" | "now") => Promise<void>; visible: boolean; t: Dict; lang: Lang }) {
  const [busy, setBusy] = useState(false);
- const run = useCallback(async (mode: "auto" | "now") => { setBusy(true); try { await onCheck(mode); } catch { /* the line keeps the last state */ } finally { setBusy(false); } }, [onCheck]);
+ const run = useCallback(async (mode: "auto" | "now") => { setBusy(true); try { await onCheck(mode); } catch { /* the group keeps the last state */ } finally { setBusy(false); } }, [onCheck]);
  useEffect(() => {
   if (!visible) return;
   void run("auto");
@@ -126,20 +127,50 @@ function ServerLine({ server, onCheck, visible, t }: { server: NonNullable<Extra
   return () => clearInterval(timer);
  }, [visible]); // eslint-disable-line react-hooks/exhaustive-deps
  const checking = busy || server.checking;
- const when = server.checkedAt ? (server.error ? t.serverLastOk : t.serverChecked)(clock(server.checkedAt)) : t.serverNotChecked;
- return <p className="tm-published-server">
-  <span className="tm-published-server-text" title={server.subject ?? undefined}>
-   {server.error ? <span className="tm-published-server-error">{t.serverError[server.error]}</span>
-    : <>{t.serverOn} {server.hash ? <code dir="ltr">{server.hash}</code> : "—"}{server.subject && <span className="tm-published-server-subject"> · {server.subject}</span>}</>}
-   <span className="tm-published-server-time">{when}</span>
-  </span>
-  <button type="button" className="tm-published-check" aria-label={t.serverCheck} title={t.serverCheck} aria-busy={checking} disabled={checking} onClick={() => void run("now")}>
-   {checking ? <span className="tm-spinner" aria-hidden /> : <Icon name="RefreshCw" aria-hidden />}
-  </button>
- </p>;
+ const when = server.checkedAt ? (server.error ? t.serverLastOk : t.serverChecked)(dateTime(server.checkedAt, lang)) : t.serverNotChecked;
+ return <div className="tm-published-group tm-published-server" data-testid="tm-server">
+  <div className="tm-published-server-head">
+   <span className="tm-published-server-title">{t.sharedCommit}{server.hash ? <code dir="ltr">{server.hash}</code> : " —"}</span>
+   <button type="button" className="tm-published-check" aria-label={t.serverCheck} title={t.serverCheck} aria-busy={checking} disabled={checking} onClick={() => void run("now")}>
+    {checking ? <span className="tm-spinner" aria-hidden /> : <Icon name="RefreshCw" aria-hidden />}
+   </button>
+  </div>
+  {server.subject && <p className="tm-published-server-subject" title={server.subject}>{server.subject}</p>}
+  <p className="tm-published-note">{t.sharedCommitHint}</p>
+  <p className="tm-published-note">{server.error && <span className="tm-published-server-error">{t.serverError[server.error]} · </span>}{when}</p>
+ </div>;
 }
 
-function GitDetails({ git, t, onCheckServer, visible }: { git: GitState; t: Dict; onCheckServer: (mode: "auto" | "now") => Promise<void>; visible: boolean }) {
+/** Rollbacks sent from this page, by journal entry: the button stays "sent" until the entry leaves the list. */
+const sentRollbacks = new Set<string>();
+
+function RollbackRow({ entry, t, lang, onRollback }: { entry: DeployEntry; t: Dict; lang: Lang; onRollback: (hash: string) => Promise<void> }) {
+ const key = entry.hash + ":" + entry.since;
+ const [step, setStep] = useState<RollbackStep>(() => sentRollbacks.has(key) ? "sent" : "idle"), [failed, setFailed] = useState(false);
+ const since = entry.since !== null ? t.rollbackSince(dateTime(entry.since, lang)) : entry.until !== null ? t.rollbackUntil(dateTime(entry.until, lang)) : "";
+ const send = async () => {
+  if (rollbackStep(step, "yes") !== "sending" || sentRollbacks.has(key)) return;
+  setStep("sending"); setFailed(false);
+  try { await onRollback(entry.hash); sentRollbacks.add(key); setStep(s => rollbackStep(s, "done")); }
+  catch { setFailed(true); setStep(s => rollbackStep(s, "fail")); }
+ };
+ const asking = step === "confirm" || step === "sending", sent = step === "sent";
+ return <li className="tm-rollback">
+  <div className="tm-published-meta"><code dir="ltr">{entry.short}</code>{since && <span>{since}</span>}</div>
+  {!asking && <button type="button" className="tm-rollback-btn" data-sent={sent ? "" : undefined} disabled={sent} aria-label={sent ? t.rollbackSent : t.rollback + " " + entry.short} onClick={() => { setFailed(false); setStep(s => rollbackStep(s, "press")); }}>
+   {sent && <Icon name="Check" aria-hidden />}{sent ? t.rollbackSent : t.rollback}
+  </button>}
+  <span className="tm-published-subject">{entry.subject || "–"}</span>
+  {asking && <div className="tm-exec-confirm tm-rollback-confirm" role="group" aria-label={t.rollbackConfirm(entry.short)}>
+   <span>{t.rollbackConfirm(entry.short)}</span>
+   <button type="button" className="tm-textact tm-danger" disabled={step === "sending"} onClick={() => void send()}>{step === "sending" ? t.rollbackSending : t.rollbackYes}</button>
+   <button type="button" autoFocus className="tm-textact" disabled={step === "sending"} onClick={() => setStep(s => rollbackStep(s, "cancel"))}>{t.executorCancel}</button>
+  </div>}
+  {failed && <p className="tm-exec-delete-error" role="alert">{t.rollbackError}</p>}
+ </li>;
+}
+
+function GitDetails({ git, t, lang, onCheckServer, onRollback, visible }: { git: GitState; t: Dict; lang: Lang; onCheckServer: (mode: "auto" | "now") => Promise<void>; onRollback: (hash: string) => Promise<void>; visible: boolean }) {
  if (!git || git.kind !== "ok") {
   const message = !git ? t.gitLoading : git.kind === "not-git" ? t.notGit : git.kind === "no-env" ? t.noEnv : git.message;
   return <p className="tm-empty" role="status">{message}</p>;
@@ -150,16 +181,26 @@ function GitDetails({ git, t, onCheckServer, visible }: { git: GitState; t: Dict
   { value: published.added, sign: "+", label: t.publishedAdded, tone: "add" },
   { value: published.removed, sign: "−", label: t.publishedRemoved, tone: "del" },
  ];
+ const history = git.server?.history ?? [];
  return <div className="tm-published-git">
-  <p className="tm-published-ref"><span className="tm-published-name"><Icon name="GitBranch" aria-hidden /><code dir="ltr">{published.ref}</code></span><span className="tm-published-state">{publishedLabel(published, t)}</span></p>
-  <p className="tm-published-lines">
-   {counts.map(({ value, sign, label, tone }) => <span key={sign} className={value === null ? "tm-git-unknown" : "tm-git-" + tone}>
-    <span className="sr-only">{label + ": " + (value ?? t.publishedCountUnavailable)}</span>
-    <span aria-hidden="true">{value === null ? "—" : sign + value}</span>
-   </span>)}
-  </p>
-  {git.server && <ServerLine server={git.server} onCheck={onCheckServer} visible={visible} t={t} />}
-  <GitCommitList commits={published.commits} limit={3} t={t} published />
+  <div className="tm-published-group">
+   <p className="tm-published-ref"><span className="tm-published-name"><Icon name="GitBranch" aria-hidden /><code dir="ltr">{published.ref}</code></span><span className="tm-published-state">{publishedLabel(published, t)}</span></p>
+   <p className="tm-published-lines">
+    {counts.map(({ value, sign, label, tone }) => <span key={sign} className={value === null ? "tm-git-unknown" : "tm-git-" + tone}>
+     <span className="sr-only">{label + ": " + (value ?? t.publishedCountUnavailable)}</span>
+     <span aria-hidden="true">{value === null ? "—" : sign + value}</span>
+    </span>)}
+   </p>
+  </div>
+  {git.server && <ServerGroup server={git.server} onCheck={onCheckServer} visible={visible} t={t} lang={lang} />}
+  <div className="tm-published-group">
+   <p className="tm-published-h">{published.unreleased ? t.unreleasedTitle : t.recentCommits}</p>
+   <GitCommitList commits={published.commits} limit={3} t={t} published />
+  </div>
+  {history.length > 0 && <div className="tm-published-group" data-testid="tm-rollback">
+   <p className="tm-published-h">{t.rollbackTitle}</p>
+   <ul className="tm-published-commits" aria-label={t.rollbackTitle}>{history.map(entry => <RollbackRow key={entry.hash + ":" + entry.since} entry={entry} t={t} lang={lang} onRollback={onRollback} />)}</ul>
+  </div>}
  </div>;
 }
 
@@ -257,8 +298,8 @@ function MaterialRow({ item, threadId, t, removable, onOpen, onCopy, onRemove, c
 
 // ---------- the widget ----------
 
-export function ChatWidget({ threadId, data, git, lang, t, openAll, openThread, showInChat, openMaterial, onRemove, onDeleteExecutor, onCheckServer, renderLink, visible, error }: {
- onCheckServer: (mode: "auto" | "now") => Promise<void>;
+export function ChatWidget({ threadId, data, git, lang, t, openAll, openThread, showInChat, openMaterial, onRemove, onDeleteExecutor, onCheckServer, onRollback, renderLink, visible, error }: {
+ onCheckServer: (mode: "auto" | "now") => Promise<void>; onRollback: (hash: string) => Promise<void>;
  onDeleteExecutor: (id: string) => Promise<void>; threadId: string; data: WidgetData | null; git: GitState; lang: Lang; t: Dict; visible: boolean; error: ReactNode;
  openAll: (section: SectionId) => void; openThread: (id: string) => void; showInChat: (seq: number) => void;
  openMaterial: (item: Material) => void; onRemove: (item: Material) => void; renderLink: (item: Material) => ReactNode;
@@ -319,7 +360,7 @@ export function ChatWidget({ threadId, data, git, lang, t, openAll, openThread, 
  </section>;
  let body: ReactNode = null;
  if (open === "git") {
-  body = section(open, <GitDetails git={git} t={t} onCheckServer={onCheckServer} visible={visible} />);
+  body = section(open, <GitDetails git={git} t={t} lang={lang} onCheckServer={onCheckServer} onRollback={onRollback} visible={visible} />);
  } else if (open === "agents") {
   const { shown } = cardRows(list, 3);
   body = section(open, !data || !shown.length ? <p className="tm-empty" role="status">{data ? t.emptyAgents : error ? null : t.loading}</p> :
