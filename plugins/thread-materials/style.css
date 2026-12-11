@@ -203,7 +203,6 @@ p.tm-pop-muted{margin-top:4px}
 .tm-panel.tm-widget .tm-rollback-btn:focus-visible{outline:2px solid var(--ring);outline-offset:1px}
 .tm-panel.tm-widget .tm-rollback-btn[data-sent]{border-color:var(--border);background:transparent;color:var(--muted-foreground);font-weight:500;cursor:default}
 .tm-panel.tm-widget li>button.tm-rollback-btn{width:auto}
-.tm-rollback-btn svg{width:12px;height:12px}
 .tm-panel .tm-rollback-confirm{padding:4px 0 0;color:var(--foreground)}
 .tm-rollback-confirm>span{flex:1 0 100%}
 @media(pointer:coarse),(max-width:430px){.tm-panel.tm-widget .tm-published-check{width:44px;height:44px;min-height:44px;margin:-8px -8px -8px 0}.tm-panel.tm-widget .tm-rollback-btn{height:44px;min-height:44px}}

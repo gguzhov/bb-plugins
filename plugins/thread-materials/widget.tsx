@@ -141,30 +141,36 @@ function ServerGroup({ server, onCheck, visible, t, lang }: { server: ServerStat
  </div>;
 }
 
-/** Rollbacks sent from this page, by journal entry: the button stays "sent" until the entry leaves the list. */
-const sentRollbacks = new Set<string>();
+/** Rollback rows on this page, by journal entry: a sent task stays sent, and an open question survives the row leaving the list for a moment (a slow git read under load). */
+const rollbackRows = new Map<string, "confirm" | "sent">();
 
 function RollbackRow({ entry, t, lang, onRollback }: { entry: DeployEntry; t: Dict; lang: Lang; onRollback: (hash: string) => Promise<void> }) {
  const key = entry.hash + ":" + entry.since;
- const [step, setStep] = useState<RollbackStep>(() => sentRollbacks.has(key) ? "sent" : "idle"), [failed, setFailed] = useState(false);
+ const [step, setStep] = useState<RollbackStep>(() => rollbackRows.get(key) ?? "idle"), [failed, setFailed] = useState(false);
+ const cancel = useRef<HTMLButtonElement>(null), pressed = useRef(false);
+ const move = (action: Parameters<typeof rollbackStep>[1]) => setStep(s => {
+  const next = rollbackStep(s, action);
+  if (next === "idle") rollbackRows.delete(key); else rollbackRows.set(key, next === "sent" ? "sent" : "confirm");
+  return next;
+ });
+ // Focus goes to Cancel only after the user's own press: a held Enter must not confirm, and a row that comes back must not steal focus.
+ useEffect(() => { if (step === "confirm" && pressed.current) { pressed.current = false; cancel.current?.focus(); } }, [step]);
  const since = entry.since !== null ? t.rollbackSince(dateTime(entry.since, lang)) : entry.until !== null ? t.rollbackUntil(dateTime(entry.until, lang)) : "";
  const send = async () => {
-  if (rollbackStep(step, "yes") !== "sending" || sentRollbacks.has(key)) return;
-  setStep("sending"); setFailed(false);
-  try { await onRollback(entry.hash); sentRollbacks.add(key); setStep(s => rollbackStep(s, "done")); }
-  catch { setFailed(true); setStep(s => rollbackStep(s, "fail")); }
+  if (step !== "confirm" || rollbackRows.get(key) === "sent") return;
+  move("yes"); setFailed(false);
+  try { await onRollback(entry.hash); move("done"); }
+  catch { setFailed(true); move("fail"); }
  };
  const asking = step === "confirm" || step === "sending", sent = step === "sent";
  return <li className="tm-rollback">
   <div className="tm-published-meta"><code dir="ltr">{entry.short}</code>{since && <span>{since}</span>}</div>
-  {!asking && <button type="button" className="tm-rollback-btn" data-sent={sent ? "" : undefined} disabled={sent} aria-label={sent ? t.rollbackSent : t.rollback + " " + entry.short} onClick={() => { setFailed(false); setStep(s => rollbackStep(s, "press")); }}>
-   {sent && <Icon name="Check" aria-hidden />}{sent ? t.rollbackSent : t.rollback}
-  </button>}
+  {!asking && <button type="button" className="tm-rollback-btn" data-sent={sent ? "" : undefined} disabled={sent} aria-label={sent ? t.rollbackSentLabel : t.rollback + " " + entry.short} onClick={() => { setFailed(false); pressed.current = true; move("press"); }}>{sent ? t.rollbackSent : t.rollback}</button>}
   <span className="tm-published-subject">{entry.subject || "–"}</span>
   {asking && <div className="tm-exec-confirm tm-rollback-confirm" role="group" aria-label={t.rollbackConfirm(entry.short)}>
    <span>{t.rollbackConfirm(entry.short)}</span>
    <button type="button" className="tm-textact tm-danger" disabled={step === "sending"} onClick={() => void send()}>{step === "sending" ? t.rollbackSending : t.rollbackYes}</button>
-   <button type="button" autoFocus className="tm-textact" disabled={step === "sending"} onClick={() => setStep(s => rollbackStep(s, "cancel"))}>{t.executorCancel}</button>
+   <button type="button" ref={cancel} className="tm-textact" disabled={step === "sending"} onClick={() => move("cancel")}>{t.executorCancel}</button>
   </div>}
   {failed && <p className="tm-exec-delete-error" role="alert">{t.rollbackError}</p>}
  </li>;
