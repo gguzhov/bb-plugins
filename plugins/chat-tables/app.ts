@@ -3,7 +3,8 @@ import {definePluginApp} from '@get-bb/plugin-sdk/app';
 // Wide tables (6+ columns) keep natural column widths and scroll sideways inside
 // bb's own scroller. Long text cells are capped so rows are not blown up.
 const WIDE = '[data-markdown-preview] table:has(> * > tr > :nth-child(6))';
-const BREAKOUT = '[data-markdown-preview] div[style*="--md-table-breakout-max"]';
+// BB 0.52 uses data-wide-block for tables and other wide content.
+const BREAKOUT = '[data-markdown-preview] :is([data-wide-block], div[style*="--md-table-breakout-max"]):has(> div > table)';
 
 const CSS = `
   [data-markdown-preview] {

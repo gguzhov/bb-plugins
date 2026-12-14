@@ -11,5 +11,5 @@ The plugin injects one small style block into the bb page while it is enabled. T
 ## Requirements
 
 - bb desktop or web app; no account, network access or other plugin needed.
-- The rules match bb's own Markdown preview markup (a `data-markdown-preview` container and a table wrapper styled with `--md-table-breakout-max`). If a bb release renames these, the plugin stops having an effect until it is updated.
-- The package does not declare a bb version range. It was built and checked against bb 0.50.
+- The rules match the table wrappers used by bb 0.52 and earlier supported versions. Code blocks and other wide content keep bb's layout.
+- Requires bb 0.49 or later. The table layout was verified in bb 0.52 at viewport widths of 375, 768 and 1280 pixels.
