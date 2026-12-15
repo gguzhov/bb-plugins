@@ -270,6 +270,26 @@ test("project block: a commit released under another hash is not counted", async
  assert.deepEqual(view(r), { ref: "origin/main", added: 4 + 2, removed: 0, unreleased: true, project: { commits: 2, threads: 2 }, commits: ["ui: Второй тред ещё", "фича: Первый тред"] });
 });
 
+test("project block: a branch released as one squashed commit is not counted", async () => {
+ const { w, one } = project();
+ sh(w, "merge", "-q", "--squash", "bb/two");
+ sh(w, "commit", "-q", "-m", "фича: Второй тред одним коммитом");
+ sh(w, "push", "-q", "origin", "main");
+ const r = await gitChanges(one, { branches: two_roots });
+ assert.ok(r.kind === "ok");
+ assert.deepEqual(view(r), { ref: "origin/main", added: 4, removed: 0, unreleased: true, project: { commits: 1, threads: 1 }, commits: ["фича: Первый тред"] });
+});
+
+test("project block: a branch that conflicts with the base keeps its commits", async () => {
+ const { w, one } = project();
+ writeFileSync(join(w, "a.txt"), lines(10).replace("line 3\n", "another three\n"));
+ sh(w, "commit", "-q", "-am", "bug: То же место иначе");
+ sh(w, "push", "-q", "origin", "main");
+ const r = await gitChanges(one, { branches: two_roots });
+ assert.ok(r.kind === "ok");
+ assert.deepEqual(r.published?.project, { commits: 3, threads: 2 });
+});
+
 test("project block: after both branches are merged into the base it is +0 -0 with the latest published commits", async () => {
  const { w, one } = project();
  sh(w, "merge", "-q", "--no-edit", "--no-ff", "bb/one");

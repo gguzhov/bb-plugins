@@ -16,7 +16,7 @@ export type GitChanges =
  | { kind: "not-git" }
  | { kind: "error"; message: string };
 
-export const GIT_COMMANDS = ["rev-parse", "symbolic-ref", "merge-base", "rev-list", "diff", "ls-files", "log", "hash-object", "for-each-ref", "patch-id", "update-ref", "config", "remote"] as const;
+export const GIT_COMMANDS = ["rev-parse", "symbolic-ref", "merge-base", "rev-list", "diff", "ls-files", "log", "hash-object", "for-each-ref", "patch-id", "update-ref", "config", "remote", "merge-tree"] as const;
 export const UNTRACKED_FILE_LIMIT = 2000;
 export const UNTRACKED_BYTES_LIMIT = 1024 * 1024;
 const EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
@@ -199,6 +199,7 @@ export function parseCandidates(out: string): Candidate[] {
  * target is the deployed commit instead: commits of the branches and of the base branch itself that are not deployed yet. A commit is released when the base has the same
  * change (patch-id) or a commit with the same author time and subject (a transplant whose conflicts were resolved keeps both).
  * The same rules merge copies of one change across branches (an executor's commit and its copy in the parent thread's branch).
+ * A whole branch is released when merging it into the target leaves the target's tree as it is.
  */
 async function projectUnreleased(root: string, baseRef: string, branches: readonly ProjectBranch[], current: { name: string; sha: string }, deadline: number): Promise<ProjectUnreleased | null> {
  const [refs, baseTip] = await Promise.all([
@@ -239,6 +240,12 @@ async function projectUnreleased(root: string, baseRef: string, branches: readon
   ]);
   if (lists.some(l => !l.ok) || !onBase.ok) return null;
   const perSha = new Map(shas.map((sha, i) => [sha, lists[i]!.out.split("\n").filter(Boolean)]));
+  // A branch whose merge into the target changes nothing is released, however its commits were squashed or rewritten on the way.
+  // merge-tree adds no refs; a conflict or a git older than 2.38 fails the command and the branch keeps its commits.
+  const pendingShas = shas.filter(sha => perSha.get(sha)!.length);
+  const targetTree = pendingShas.length ? (await git(root, ["rev-parse", "--verify", "-q", target + "^{tree}"], deadline)).out.trim() : "";
+  const merged = await inPool(pendingShas, 8, sha => git(root, ["merge-tree", "--write-tree", "--no-messages", target, sha], deadline));
+  pendingShas.forEach((sha, i) => { if (targetTree && merged[i]!.ok && merged[i]!.out.trim() === targetTree) perSha.set(sha, []); });
   const baseHashes = new Set(onBase.out.split("\n").filter(Boolean));
   const hashes = [...new Set([...[...perSha.values()].flat(), ...baseHashes])];
   if (!hashes.length) return { added: 0, removed: 0, count: 0, threads: 0, pending: 0, deployed: !!deployed, commits: [] };
