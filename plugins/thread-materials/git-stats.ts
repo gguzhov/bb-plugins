@@ -4,7 +4,7 @@
 import { execFile } from "node:child_process";
 import { open, lstat } from "node:fs/promises";
 import { join } from "node:path";
-import type { ServerInfo } from "./deploy-check.ts";
+import type { ServerInfo, SharedCommit } from "./deploy-check.ts";
 
 export type GitCommit = { hash: string; subject: string };
 // ref: the base branch on GitHub; counts and commits are what the thread has on top of it (or, when nothing, the latest published commits).
@@ -12,11 +12,11 @@ export type GitCommit = { hash: string; subject: string };
 export type PublishedGit = { ref: string; added: number | null; removed: number | null; commits: GitCommit[]; unreleased: boolean; project?: { commits: number; threads: number; pending?: number } };
 export type FileCount = { path: string; added: number | null; removed: number | null };
 export type GitChanges =
- | { kind: "ok"; branch: string; base: "upstream" | "merge-base" | "head"; baseRef: string | null; added: number; removed: number; files: number; uncommitted: { added: number; removed: number; files: number }; unpushedCommits: number; truncated: boolean; elapsedMs: number; top?: FileCount[]; recentCommits?: GitCommit[]; published?: PublishedGit; server?: ServerInfo }
+ | { kind: "ok"; branch: string; base: "upstream" | "merge-base" | "head"; baseRef: string | null; added: number; removed: number; files: number; uncommitted: { added: number; removed: number; files: number }; unpushedCommits: number; truncated: boolean; elapsedMs: number; top?: FileCount[]; recentCommits?: GitCommit[]; published?: PublishedGit; server?: ServerInfo; shared?: SharedCommit }
  | { kind: "not-git" }
  | { kind: "error"; message: string };
 
-export const GIT_COMMANDS = ["rev-parse", "symbolic-ref", "merge-base", "rev-list", "diff", "ls-files", "log", "hash-object", "for-each-ref", "patch-id", "update-ref", "config"] as const;
+export const GIT_COMMANDS = ["rev-parse", "symbolic-ref", "merge-base", "rev-list", "diff", "ls-files", "log", "hash-object", "for-each-ref", "patch-id", "update-ref", "config", "remote"] as const;
 export const UNTRACKED_FILE_LIMIT = 2000;
 export const UNTRACKED_BYTES_LIMIT = 1024 * 1024;
 const EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
@@ -31,6 +31,7 @@ export function git(cwd: string, args: string[], deadline: number, input?: strin
  // The only writes: the deploy mark, to a full commit hash; the only config read: the local server command.
  if (args[0] === "update-ref" && !(args.length === 6 && args[1] === "--create-reflog" && args[2] === "-m" && args[3] === "bb: server check" && args[4] === "refs/bb/deployed" && /^[0-9a-f]{40}([0-9a-f]{24})?$/.test(args[5]!))) throw new Error("git update-ref is only allowed for the deploy mark");
  if (args[0] === "config" && args.join(" ") !== "config --local --get bb.deployedCommand") throw new Error("git config is only allowed to read bb.deployedCommand");
+ if (args[0] === "remote" && args.join(" ") !== "remote get-url origin") throw new Error("git remote is only allowed to read the origin address");
  const timeout = Math.max(500, deadline - Date.now());
  return new Promise(resolve => {
   const child = execFile("git", ["-c", "core.quotepath=off", "--no-optional-locks", ...args], { cwd, timeout, maxBuffer: 64 * 1024 * 1024, env: { ...process.env, GIT_OPTIONAL_LOCKS: "0", LC_ALL: "C" } }, (error, stdout) => {
@@ -39,6 +40,12 @@ export function git(cwd: string, args: string[], deadline: number, input?: strin
   child.stdin?.on("error", () => {});
   child.stdin?.end(input);
  });
+}
+
+/** `https://github.com/<owner>/<repo>` for an origin on github.com (https or ssh, with or without .git); null for any other host. Credentials in the address are dropped. */
+export function githubRepo(url: string): string | null {
+ const m = /^(?:https?:\/\/(?:[^@/]+@)?github\.com(?::443)?\/|ssh:\/\/git@github\.com(?::22)?\/|git@github\.com:\/?)([A-Za-z0-9_.-]+)\/([A-Za-z0-9_.-]+?)(?:\.git)?\/?$/i.exec(url.trim());
+ return m && !/^\.+$/.test(m[1]!) && !/^\.+$/.test(m[2]!) ? "https://github.com/" + m[1] + "/" + m[2] : null;
 }
 
 /** `git diff --numstat -z` -> per-path counts; binary files have null counts. */
@@ -99,7 +106,7 @@ async function resolveRef(root: string, ref: string, deadline: number): Promise<
  return result.ok ? result.out.trim() : "";
 }
 
-const parseLog = (out: string): GitCommit[] => {
+export const parseLog = (out: string): GitCommit[] => {
  const commits: GitCommit[] = [];
  const fields = out.split("\0");
  for (let i = 0; i + 1 < fields.length; i += 2) if (fields[i]) commits.push({ hash: fields[i]!, subject: fields[i + 1]!.slice(0, 240) });

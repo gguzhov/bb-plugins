@@ -1,7 +1,7 @@
 import { experimental_defineHostEntry } from "@get-bb/plugin-sdk/host";
 import { hostContract } from "./host-contract";
 import { gitChanges } from "./git-stats";
-import { checkServer, serverInfo } from "./deploy-check";
+import { checkServer, serverInfo, sharedCommit } from "./deploy-check";
 
 const badPath = (path: string) => !path.startsWith("/") || path.split("/").includes("..") || /[\x00-\x1f]/.test(path);
 
@@ -13,7 +13,9 @@ export default experimental_defineHostEntry({
    if (badPath(path)) return { kind: "error" as const, message: "Invalid path" };
    try {
     const [result, server] = await Promise.all([gitChanges(path, { timeoutMs: 10000, branches }), serverInfo(path).catch(() => undefined)]);
-    return result.kind === "ok" && server ? { ...result, server } : result;
+    if (result.kind !== "ok") return result;
+    const shared = await sharedCommit(path, server).catch(() => undefined);
+    return { ...result, ...(server ? { server } : {}), ...(shared ? { shared } : {}) };
    }
    catch (error) { return { kind: "error" as const, message: error instanceof Error ? error.message : String(error) }; }
   },

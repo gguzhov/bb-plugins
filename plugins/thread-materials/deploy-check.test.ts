@@ -4,7 +4,7 @@ import { execFileSync } from "node:child_process";
 import { mkdtempSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { AUTO_AFTER_PUSH_MS, AUTO_INTERVAL_MS, checkServer, serverInfo } from "./deploy-check.ts";
+import { AUTO_AFTER_PUSH_MS, AUTO_INTERVAL_MS, checkServer, serverInfo, sharedCommit } from "./deploy-check.ts";
 import { gitChanges } from "./git-stats.ts";
 
 const roots: string[] = [];
@@ -118,6 +118,9 @@ test("git refuses any other write or config read", async () => {
  assert.throws(() => git(w, ["update-ref", "--create-reflog", "-m", "other", "refs/bb/deployed", "0".repeat(40)], Date.now() + 1000), /only allowed for the deploy mark/);
  assert.throws(() => git(w, ["update-ref", "-d", "refs/bb/deployed"], Date.now() + 1000), /only allowed for the deploy mark/);
  assert.throws(() => git(w, ["config", "core.hooksPath", "/tmp"], Date.now() + 1000), /only allowed to read/);
+ for (const args of [["remote", "add", "x", "/tmp"], ["remote", "set-url", "origin", "/tmp"], ["remote", "get-url", "upstream"], ["remote", "get-url", "--push", "origin"], ["remote"]])
+  assert.throws(() => git(w, args, Date.now() + 1000), /only allowed to read the origin address/, args.join(" "));
+ assert.ok((await git(w, ["remote", "get-url", "origin"], Date.now() + 5000)).ok);
 });
 
 test("journal: a move of the server commit is one line; the rollback list has the earlier commits, newest first, without the current one", async () => {
@@ -160,4 +163,85 @@ test("after a host restart the last journal line stands in for the time of the l
  const fresh = await import("./deploy-check.ts?restart=" + Date.now());
  const info = await fresh.serverInfo(one);
  assert.ok(info?.checkedAt && info.checkedAt >= Math.floor(before / 1000) * 1000 && info.checkedAt <= Date.now());
+});
+
+const shared = async (one: string) => sharedCommit(one, await serverInfo(one));
+
+test("common commit: on GitHub, in the project folder and on the server, read from a thread's worktree", async () => {
+ const { w, one, sha } = project();
+ setCommand(w, "echo " + sha("origin/main"));
+ await checkServer(one, "now");
+ const s = await shared(one);
+ assert.deepEqual(s && [s.hash, s.short, s.subject, s.local, s.server], [sha("origin/main"), sha("origin/main").slice(0, 7), "commit 3", true, true]);
+});
+
+test("common commit: the project folder is behind GitHub and the server runs the previous commit", async () => {
+ const { w, one, sha } = project();
+ setCommand(w, "echo " + sha("origin/main"));
+ await checkServer(one, "now");
+ // The thread publishes its commit; the project folder and the server stay on the old tip.
+ sh(one, "push", "-q", "origin", "HEAD:main");
+ const s = await shared(one);
+ assert.deepEqual(s && [s.hash, s.local, s.server], [sha("bb/one"), false, false]);
+});
+
+test("common commit: no command, not checked yet or a failed check: the server is unknown, not a cross", async () => {
+ const { w, one, sha } = project();
+ assert.equal((await shared(one))?.server, null, "no command");
+ setCommand(w, "echo " + sha("origin/main"));
+ assert.equal((await shared(one))?.server, null, "not checked yet");
+ await checkServer(one, "now");
+ assert.equal((await shared(one))?.server, true);
+ setCommand(w, "exit 3");
+ await checkServer(one, "now");
+ const info = await serverInfo(one);
+ assert.equal(info?.error, "failed");
+ assert.equal((await sharedCommit(one, info))?.server, null, "failed check");
+});
+
+test("contents of the common commit: five commits since the previous release, the merge left out", async () => {
+ const { w, one, sha } = project();
+ setCommand(w, "echo " + sha("origin/main"));
+ await checkServer(one, "now");
+ const commit = (n: string) => { writeFileSync(join(w, n + ".txt"), n + "\n"); sh(w, "add", n + ".txt"); sh(w, "commit", "-q", "-m", "фича: " + n); };
+ sh(w, "checkout", "-q", "-b", "side"); commit("s1"); commit("s2");
+ sh(w, "checkout", "-q", "main"); commit("m1"); commit("m2"); commit("m3");
+ sh(w, "merge", "-q", "--no-ff", "-m", "Merge side", "side");
+ sh(w, "push", "-q", "origin", "main");
+ const s = await shared(one);
+ assert.equal(s?.contents?.total, 5);
+ assert.deepEqual(s?.contents?.commits.map(c => c.subject).sort(), ["фича: m1", "фича: m2", "фича: m3", "фича: s1", "фича: s2"]);
+ assert.ok(s?.contents?.commits.every(c => /^[0-9a-f]{7,}$/.test(c.hash)));
+ // More than the limit: the newest five and the total.
+ commit("m4"); commit("m5"); sh(w, "push", "-q", "origin", "main");
+ const more = await shared(one);
+ assert.deepEqual([more?.contents?.commits.length, more?.contents?.total, more?.contents?.commits[0]?.subject], [5, 7, "фича: m5"]);
+});
+
+test("contents of the common commit: no previous release in the journal, no list and no error", async () => {
+ const { w, one, sha } = project();
+ assert.equal((await shared(one))?.contents, undefined, "no command, no journal");
+ setCommand(w, "echo " + sha("origin/main"));
+ await checkServer(one, "now");
+ const s = await shared(one);
+ assert.deepEqual([s?.server, s?.contents], [true, undefined], "the only release is the common commit itself");
+});
+
+test("contents of the common commit: after a new release the previous server commit opens the list", async () => {
+ const { w, one, sha } = project();
+ setCommand(w, "echo " + sha("origin/main~1"));
+ await checkServer(one, "now");
+ setCommand(w, "echo " + sha("origin/main"));
+ await checkServer(one, "now");
+ const s = await shared(one);
+ assert.deepEqual([s?.server, s?.contents?.total, s?.contents?.commits[0]?.subject], [true, 1, "commit 3"]);
+});
+
+test("common commit: the GitHub page comes from origin only when it is on github.com", async () => {
+ const { w, one } = project();
+ assert.equal((await shared(one))?.github, null, "origin is a local folder");
+ sh(w, "remote", "set-url", "origin", "git@github.com:acme/widgets.git");
+ assert.equal((await shared(one))?.github, "https://github.com/acme/widgets");
+ sh(w, "remote", "set-url", "origin", "https://token@gitlab.com/acme/widgets.git");
+ assert.equal((await shared(one))?.github, null);
 });

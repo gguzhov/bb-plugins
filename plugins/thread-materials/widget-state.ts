@@ -75,3 +75,13 @@ export function rollbackStep(step: RollbackStep, action: "press" | "cancel" | "y
  if (action === "done") return step === "sending" ? "sent" : step;
  return step === "sending" ? "confirm" : step;
 }
+
+/** A commit's page on GitHub; null without a repository page or for anything but a hex hash. */
+export function githubCommitUrl(github: string | null | undefined, hash: string): string | null {
+ return github && /^[0-9a-f]{7,64}$/.test(hash) ? github + "/commit/" + hash : null;
+}
+/** History of the base branch on GitHub; `ref` is the remote branch, as in "origin/main". */
+export function githubHistoryUrl(github: string | null | undefined, ref: string): string | null {
+ const branch = ref.split("/").slice(1).filter(Boolean);
+ return github && branch.length ? github + "/commits/" + branch.map(encodeURIComponent).join("/") : null;
+}

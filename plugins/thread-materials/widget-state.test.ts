@@ -70,3 +70,17 @@ test("rollback button: nothing is sent without a confirmed yes; a sent task cann
  assert.equal(rollbackStep("sending", "done"), "sent");
  for (const a of ["press", "yes", "cancel", "fail"] as const) assert.equal(rollbackStep("sent", a), "sent");
 });
+
+test("GitHub links: commit page only for a hex hash, history of the base branch, nothing without a repository page", async () => {
+ const { githubCommitUrl, githubHistoryUrl } = await import("./widget-state.ts");
+ const gh = "https://github.com/acme/widgets", hash = "0123456789abcdef0123456789abcdef01234567";
+ assert.equal(githubCommitUrl(gh, hash), gh + "/commit/" + hash);
+ assert.equal(githubCommitUrl(gh, "01234567"), gh + "/commit/01234567");
+ for (const bad of ["HEAD", "../../evil", "01234567?x=1", "0123ABCD", "", "abc"]) assert.equal(githubCommitUrl(gh, bad), null, bad);
+ assert.equal(githubCommitUrl(null, hash), null);
+ assert.equal(githubHistoryUrl(gh, "origin/main"), gh + "/commits/main");
+ assert.equal(githubHistoryUrl(gh, "origin/release/v1"), gh + "/commits/release/v1");
+ assert.equal(githubHistoryUrl(gh, "origin/a#b"), gh + "/commits/a%23b");
+ assert.equal(githubHistoryUrl(null, "origin/main"), null);
+ assert.equal(githubHistoryUrl(gh, "origin"), null);
+});

@@ -398,3 +398,13 @@ test("a deploy mark that is not an ancestor of the base or not a commit is ignor
  const tree = await gitChanges(one, { branches: two_roots });
  assert.deepEqual(tree.kind === "ok" && tree.published?.project, { commits: 3, threads: 2 });
 });
+
+test("github page from origin: https and git@, with and without .git; any other host gives none", async () => {
+ const { githubRepo } = await import("./git-stats.ts");
+ for (const url of ["https://github.com/acme/widgets.git", "https://github.com/acme/widgets", "https://github.com/acme/widgets/", "https://user:secret@github.com/acme/widgets.git",
+  "git@github.com:acme/widgets.git", "git@github.com:acme/widgets", "ssh://git@github.com/acme/widgets.git", "HTTPS://GitHub.com/acme/widgets\n"])
+  assert.equal(githubRepo(url), "https://github.com/acme/widgets", url);
+ for (const url of ["https://gitlab.com/acme/widgets.git", "git@gitlab.com:acme/widgets.git", "https://github.com.evil.com/acme/widgets", "https://evil.com/github.com/acme/widgets",
+  "/Volumes/repo/server.git", "https://github.com/acme", "https://github.com/../x", "https://github.com/a/b/c", "https://github.com/a b/c", ""])
+  assert.equal(githubRepo(url), null, url);
+});
