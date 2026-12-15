@@ -199,7 +199,7 @@ export function parseCandidates(out: string): Candidate[] {
 
 /**
  * Ordinary commits of the project's branches that the base branch does not have. With a deploy mark (an ancestor of the base) the
- * target is the deployed commit instead: commits of the branches and of the base branch itself that are not deployed yet. A commit is released when the base has the same
+ * block counts the base branch alone: its commits after the deployed one; thread branches are left out. Without a mark a commit is released when the base has the same
  * change (patch-id) or a commit with the same author time and subject (a transplant whose conflicts were resolved keeps both).
  * The same rules merge copies of one change across branches (an executor's commit and its copy in the parent thread's branch).
  * A whole branch is released when merging it into the target leaves the target's tree as it is.
@@ -234,7 +234,8 @@ async function projectUnreleased(root: string, baseRef: string, branches: readon
  const cached = projectCache.get(key);
  if (cached) return cached;
  const value = (async (): Promise<ProjectUnreleased | null> => {
-  const shas = [...new Set([...named.values()].map(e => e.sha))];
+  // With a deploy mark only the base branch counts: what is on GitHub and not on the server yet. Thread branches are work in progress.
+  const shas = deployed ? [] : [...new Set([...named.values()].map(e => e.sha))];
   // One symmetric range per branch: git drops its commits whose change the base got after that branch's fork point.
   const [lists, onBase] = await Promise.all([
    inPool(shas, 8, sha => git(root, ["rev-list", "--cherry-pick", "--right-only", "--no-merges", target + "..." + sha], deadline)),
@@ -291,7 +292,7 @@ async function projectUnreleased(root: string, baseRef: string, branches: readon
    if (!groups.has(g)) { groups.add(g); kept.push(c); }
   });
   const roots = new Set<string>();
-  for (const e of named.values()) if (perSha.get(e.sha)!.some(h => live.has(h))) for (const r of e.roots) roots.add(r);
+  for (const e of named.values()) if (perSha.get(e.sha)?.some(h => live.has(h))) for (const r of e.roots) roots.add(r);
   return {
    added: kept.reduce((s, c) => s + c.added, 0), removed: kept.reduce((s, c) => s + c.removed, 0),
    count: kept.length, threads: roots.size, pending: pendingGroups.size, deployed: !!deployed, commits: kept.slice(0, UNRELEASED_LIMIT).map(c => ({ hash: c.short, subject: c.subject.slice(0, 240), added: c.added, removed: c.removed })),

@@ -38,7 +38,8 @@ test("success: the button runs the command, moves the mark and the block counts 
  const info = await serverInfo(one);
  assert.deepEqual([info?.hash, info?.subject, info?.error, info?.checking, typeof info?.checkedAt], [deployed.slice(0, 7), "commit 2", null, false, "number"]);
  const r = await gitChanges(one, { branches: [{ name: "bb/one", root: "t1" }] });
- assert.deepEqual(r.kind === "ok" && r.published?.project, { commits: 2, threads: 1, pending: 1 });
+  // One base commit is not deployed; the thread branch's own commit does not count.
+ assert.deepEqual(r.kind === "ok" && r.published?.project, { commits: 1, threads: 0, pending: 1 });
 });
 
 for (const [name, cmd, reason] of [

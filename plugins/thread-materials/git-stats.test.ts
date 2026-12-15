@@ -373,20 +373,20 @@ test("project block: the label counts top-level threads, not branches", async ()
  assert.deepEqual(shared.kind === "ok" && shared.published?.project, { commits: 3, threads: 2 });
 });
 
-test("deploy mark behind the base: base commits after it wait for deployment and count", async () => {
+test("deploy mark behind the base: only base commits after it count, thread branches do not", async () => {
  const { w, one } = project();
  sh(w, "update-ref", "refs/bb/deployed", "origin/main");
  sh(w, "merge", "-q", "--no-edit", "--no-ff", "bb/one");
  writeFileSync(join(w, "hotfix.txt"), lines(2));
  sh(w, "add", "hotfix.txt"); sh(w, "commit", "-q", "-m", "bug: Срочная правка");
  sh(w, "push", "-q", "origin", "main");
- // bb/one is now on GitHub but not deployed; the hotfix has no thread branch at all.
+ // bb/one is now on GitHub but not deployed; the hotfix has no thread branch at all; bb/two is still only a thread branch.
  const r = await gitChanges(one, { branches: two_roots });
  assert.ok(r.kind === "ok");
  const { commits, ...counts } = view(r);
- assert.deepEqual(counts, { ref: "origin/main", added: 4 + 1 + 2 + 2, removed: 1, unreleased: true, project: { commits: 4, threads: 2, pending: 2 } });
+ assert.deepEqual(counts, { ref: "origin/main", added: 4 + 2, removed: 0, unreleased: true, project: { commits: 2, threads: 0, pending: 2 } });
  // The whole list, and its lines add up to the counts above.
- assert.deepEqual(commits, ["bug: Второй тред", "bug: Срочная правка", "ui: Второй тред ещё", "фича: Первый тред"]);
+ assert.deepEqual(commits, ["bug: Срочная правка", "фича: Первый тред"]);
  const listed = r.published!.commits;
  assert.deepEqual([listed.reduce((n, c) => n + c.added!, 0), listed.reduce((n, c) => n + c.removed!, 0)], [counts.added, counts.removed]);
 });
@@ -403,10 +403,10 @@ test("deploy mark equal to the base and empty thread branches: +0 -0, all deploy
 
 test("no deploy mark: counts against the base branch as before", async () => {
  const { w, one } = project();
- // A mark equal to the base gives the same counts; removing it must not reuse that cached answer.
+ // With a mark equal to the base the thread branches do not count; removing it must not reuse that cached answer.
  sh(w, "update-ref", "refs/bb/deployed", "origin/main");
  const marked = await gitChanges(one, { branches: two_roots });
- assert.deepEqual(marked.kind === "ok" && marked.published?.project, { commits: 3, threads: 2, pending: 0 });
+ assert.deepEqual(marked.kind === "ok" && [marked.published?.unreleased, marked.published?.project], [false, { commits: 0, threads: 0, pending: 0 }]);
  sh(w, "update-ref", "-d", "refs/bb/deployed");
  const r = await gitChanges(one, { branches: two_roots });
  assert.deepEqual(r.kind === "ok" && r.published?.project, { commits: 3, threads: 2 });
