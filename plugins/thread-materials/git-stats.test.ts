@@ -258,6 +258,8 @@ test("project block: two thread worktrees show the same counts, label and commit
  const a = await gitChanges(one, { branches }), b = await gitChanges(two, { branches });
  assert.ok(a.kind === "ok" && b.kind === "ok");
  assert.deepEqual(view(a), view(b));
+ const own = a.published!.commits;
+ assert.deepEqual(own.map(c => [c.subject, c.added, c.removed]).sort(), [["bug: Второй тред", 1, 1], ["ui: Второй тред ещё", 2, 0], ["фича: Первый тред", 4, 0]]);
  assert.deepEqual(view(a), { ref: "origin/main", added: 4 + 1 + 2, removed: 1, unreleased: true, project: { commits: 3, threads: 2 }, commits: ["bug: Второй тред", "ui: Второй тред ещё", "фича: Первый тред"] });
 });
 
@@ -383,9 +385,10 @@ test("deploy mark behind the base: base commits after it wait for deployment and
  assert.ok(r.kind === "ok");
  const { commits, ...counts } = view(r);
  assert.deepEqual(counts, { ref: "origin/main", added: 4 + 1 + 2 + 2, removed: 1, unreleased: true, project: { commits: 4, threads: 2, pending: 2 } });
- // Three newest of the four (they share one second, so which three is not fixed).
- assert.equal(commits?.length, 3);
- assert.ok(commits?.every(s => ["фича: Первый тред", "bug: Второй тред", "ui: Второй тред ещё", "bug: Срочная правка"].includes(s)));
+ // The whole list, and its lines add up to the counts above.
+ assert.deepEqual(commits, ["bug: Второй тред", "bug: Срочная правка", "ui: Второй тред ещё", "фича: Первый тред"]);
+ const listed = r.published!.commits;
+ assert.deepEqual([listed.reduce((n, c) => n + c.added!, 0), listed.reduce((n, c) => n + c.removed!, 0)], [counts.added, counts.removed]);
 });
 
 test("deploy mark equal to the base and empty thread branches: +0 -0, all deployed", async () => {

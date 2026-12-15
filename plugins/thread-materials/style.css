@@ -174,29 +174,31 @@ p.tm-pop-muted{margin-top:4px}
 .tm-git-history{padding:6px 0;min-width:0}
 .tm-git-history li{gap:8px;align-items:baseline;min-width:0;min-height:0;padding:4px 2px;font-size:12px}
 .tm-git-history li code{flex:0 0 auto;color:var(--muted-foreground);font-size:11px}
+.tm-info .tm-git-history li:not(.tm-p-summary):not(.tm-p-expand){display:flex;height:auto}
 .tm-panel .tm-git-history li>span{padding:0;line-height:1.45;overflow-wrap:anywhere}
 .tm-published-git{min-width:0}
-.tm-published-ref{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:2px 8px;margin:0 0 4px;color:var(--foreground)}
-.tm-published-name{display:flex;align-items:baseline;gap:8px;min-width:0}
-.tm-published-ref svg{align-self:center;color:var(--muted-foreground)}
-.tm-published-state{font-size:12px;color:var(--muted-foreground)}
-.tm-published-ref code{min-width:0;font:600 13px/1.45 var(--font-mono,ui-monospace,monospace);overflow-wrap:anywhere}
+.tm-published-ref{display:flex;flex-wrap:wrap;align-items:center;gap:2px 8px;min-width:0;margin:0;color:var(--foreground)}
+.tm-published-ref svg{width:14px;height:14px;flex:none;color:var(--muted-foreground)}
+.tm-published-ref code{min-width:0;font:500 12px/18px var(--font-mono,ui-monospace,monospace);overflow-wrap:anywhere}
+.tm-unreleased-total{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:0 12px;margin:0;font-size:16px;line-height:24px;font-weight:600;color:var(--foreground)}
+.tm-unreleased-done{display:flex;align-items:center;gap:6px;margin:0;font-size:13px;line-height:20px;font-weight:600;color:var(--foreground)}
+.tm-unreleased-done svg{width:14px;height:14px;flex:none;color:color-mix(in oklab,var(--success) 55%,var(--foreground))}
+.tm-unreleased-kinds{margin:4px 0 0;font-size:12px;line-height:18px;color:var(--foreground)}
+.tm-unreleased-kinds>span{white-space:nowrap}
+.tm-unreleased-all{margin-bottom:12px;padding-bottom:4px;border-bottom:1px solid var(--border)}
 .tm-published-group+.tm-published-group{margin-top:8px;padding-top:8px;border-top:1px solid var(--border)}
 .tm-published-h{margin:0 0 2px;font-size:11px;line-height:16px;font-weight:500;color:var(--muted-foreground)}
 .tm-published-server-head{display:flex;align-items:center;justify-content:space-between;gap:8px;min-width:0;min-height:28px}
-.tm-published-server-title{display:flex;flex-wrap:wrap;align-items:center;gap:2px 6px;min-width:0;margin:0;font-size:12px;font-weight:500;color:var(--foreground)}
 .tm-shared-pill{padding:0 6px;border:1px solid var(--border);border-radius:999px;background:var(--accent);font:500 12px/18px var(--font-mono,ui-monospace,monospace)}
-.tm-shared-type{font-size:11px;font-weight:400;color:var(--muted-foreground)}
 .tm-shared-marks{display:flex;flex-wrap:wrap;align-items:center;gap:4px 14px;margin:4px 0 2px;font-size:12px;line-height:20px;color:var(--foreground)}
 .tm-shared-mark{display:inline-flex;align-items:center;gap:4px;height:20px;white-space:nowrap}
 .tm-widget .tm-shared-mark svg{width:14px;height:14px;flex:none}
 .tm-shared-mark[data-state=yes] svg{color:color-mix(in oklab,var(--success) 55%,var(--foreground))}
 .tm-shared-mark[data-state=no] svg{color:var(--destructive-text,var(--destructive))}
 .tm-shared-mark[data-state=unknown] svg{color:var(--muted-foreground)}
-.tm-panel.tm-widget .tm-shared-toggle{display:flex;align-items:center;gap:4px;width:100%;min-height:28px;margin:4px 0 0;padding:0 4px 0 0;border:0;border-radius:6px;background:transparent;color:var(--muted-foreground);font:inherit;font-size:11.5px;text-align:left;cursor:pointer}
+.tm-panel.tm-widget .tm-shared-toggle{display:flex;align-items:center;gap:4px;width:100%;min-height:28px;margin:0;padding:0 4px 0 0;border:0;border-radius:6px;background:transparent;color:var(--muted-foreground);font:inherit;font-size:11.5px;text-align:left;cursor:pointer}
 .tm-panel.tm-widget .tm-shared-toggle:hover{background:var(--accent);color:var(--foreground)}
 .tm-shared-toggle:focus-visible{outline:2px solid var(--ring);outline-offset:1px}
-.tm-published-server-subject{margin:0;font-size:12px;line-height:1.45;color:var(--foreground);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .tm-published-note{margin:0;font-size:11px;line-height:16px;color:var(--muted-foreground);overflow-wrap:anywhere}
 .tm-published-server-error{color:var(--destructive-text,var(--destructive))}
 .tm-panel.tm-widget .tm-published-check{flex:none;display:grid;place-items:center;width:28px;height:28px;min-height:28px;margin:0 -4px 0 0;padding:0;border:0;border-radius:6px;background:transparent;color:var(--muted-foreground);cursor:pointer}
@@ -214,18 +216,18 @@ p.tm-pop-muted{margin-top:4px}
 .tm-panel.tm-widget .tm-github-all{margin:2px 0 0 -6px}
 .tm-panel .tm-rollback-confirm{padding:4px 0 0;color:var(--foreground)}
 .tm-rollback-confirm>span{flex:1 0 100%}
-@media(pointer:coarse),(max-width:430px){.tm-panel.tm-widget .tm-published-check{width:44px;height:44px;min-height:44px;margin:-8px -8px -8px 0}.tm-panel.tm-widget .tm-rollback-btn,.tm-panel.tm-widget .tm-rollback-learn{height:44px;min-height:44px}}
-.tm-published-lines{display:flex;flex-wrap:wrap;gap:4px 12px;margin:0 0 8px;font-size:13px;font-weight:600;font-variant-numeric:tabular-nums}
+@media(pointer:coarse),(max-width:430px){.tm-panel.tm-widget .tm-published-check{width:44px;height:44px;min-height:44px;margin:-8px -8px -8px 0}.tm-panel.tm-widget .tm-rollback-btn,.tm-panel.tm-widget .tm-rollback-learn{height:44px;min-height:44px}.tm-panel.tm-widget .tm-shared-toggle{min-height:44px}}
+.tm-published-lines{display:inline-flex;gap:8px;margin-left:auto;font-weight:600;white-space:nowrap;font-variant-numeric:tabular-nums}
 .tm-published-lines .tm-git-add{color:color-mix(in oklab,var(--success) 55%,var(--foreground))}
 .tm-published-lines .tm-git-del{color:color-mix(in oklab,var(--destructive-text,var(--destructive)) 85%,var(--foreground))}
 .tm-published-lines .tm-git-unknown{color:var(--muted-foreground)}
-.tm-panel ul.tm-published-commits{margin:0}
-.tm-panel .tm-published-commits li{display:grid;gap:2px;min-height:0;padding:6px 0;border-radius:0}
-.tm-panel .tm-published-commits li+li{border-top:1px solid var(--border)}
+:is(.tm-panel,.tm-info) ul.tm-published-commits{margin:0;padding:0;list-style:none}
+.tm-panel .tm-published-commits li,.tm-info .tm-unreleased-all .tm-published-commits li{display:grid;grid-template-columns:minmax(0,1fr);gap:2px;height:auto;min-height:0;padding:6px 0;border-radius:0}
+:is(.tm-panel,.tm-info) .tm-published-commits li+li{border-top:1px solid var(--border)}
 .tm-panel .tm-published-commits li:hover{background:transparent}
 .tm-published-meta{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 8px;min-width:0;color:var(--muted-foreground);font-size:11px}
 .tm-published-meta code{font-family:var(--font-mono,ui-monospace,monospace)}
-.tm-panel .tm-published-commits .tm-published-subject{padding:0;font-size:12px;line-height:1.45}
+:is(.tm-panel,.tm-info) .tm-published-commits .tm-published-subject{padding:0;overflow-wrap:anywhere;font-size:12px;line-height:1.45}
 
 /* 0.10.5: executors chip is a short count ("2/11", "11") plus a red dot on errors; the words live in the hover card and the open section. */
 .tm-chips{grid-template-columns:minmax(0,1fr) minmax(0,1.4fr) minmax(0,1fr) minmax(0,1fr)}

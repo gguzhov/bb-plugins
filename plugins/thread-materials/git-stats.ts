@@ -6,7 +6,8 @@ import { open, lstat } from "node:fs/promises";
 import { join } from "node:path";
 import type { ServerInfo, SharedCommit } from "./deploy-check.ts";
 
-export type GitCommit = { hash: string; subject: string };
+// added/removed: lines of this commit; set for the project's unreleased commits, whose sums are the block's counts.
+export type GitCommit = { hash: string; subject: string; added?: number; removed?: number };
 // ref: the base branch on GitHub; counts and commits are what the thread has on top of it (or, when nothing, the latest published commits).
 // project: set when the counts cover every live thread branch of the bb project, not only this thread.
 export type PublishedGit = { ref: string; added: number | null; removed: number | null; commits: GitCommit[]; unreleased: boolean; project?: { commits: number; threads: number; pending?: number } };
@@ -168,6 +169,8 @@ type ProjectUnreleased = { added: number; removed: number; count: number; thread
 // Deployed commit: set by the plugin from the server command (deploy-check.ts, with a reflog journal) or by the agent after a checked rollout. Shared by every worktree.
 export const DEPLOYED_REF = "refs/bb/deployed";
 // Keyed by the base tip, every counted branch tip and its root threads, so it is shared by all worktrees of the repository and recomputed only when one of them moves.
+// shortcut: at most 200 unreleased commits are listed; page the list if a project ever keeps more unreleased.
+export const UNRELEASED_LIMIT = 200;
 const projectCache = new Map<string, Promise<ProjectUnreleased | null>>();
 
 async function inPool<T, R>(items: readonly T[], size: number, run: (item: T) => Promise<R>): Promise<R[]> {
@@ -291,7 +294,7 @@ async function projectUnreleased(root: string, baseRef: string, branches: readon
   for (const e of named.values()) if (perSha.get(e.sha)!.some(h => live.has(h))) for (const r of e.roots) roots.add(r);
   return {
    added: kept.reduce((s, c) => s + c.added, 0), removed: kept.reduce((s, c) => s + c.removed, 0),
-   count: kept.length, threads: roots.size, pending: pendingGroups.size, deployed: !!deployed, commits: kept.slice(0, 3).map(c => ({ hash: c.short, subject: c.subject.slice(0, 240) })),
+   count: kept.length, threads: roots.size, pending: pendingGroups.size, deployed: !!deployed, commits: kept.slice(0, UNRELEASED_LIMIT).map(c => ({ hash: c.short, subject: c.subject.slice(0, 240), added: c.added, removed: c.removed })),
   };
  })();
  if (projectCache.size >= 20) projectCache.delete(projectCache.keys().next().value!);

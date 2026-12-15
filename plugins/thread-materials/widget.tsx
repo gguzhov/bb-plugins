@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useId, useRef, useState, type FocusEvent as ReactFocusEvent, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode, type RefObject } from "react";
+import { Fragment, useCallback, useEffect, useLayoutEffect, useId, useRef, useState, type FocusEvent as ReactFocusEvent, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import { experimental_copyToClipboard as copyToClipboard } from "@get-bb/plugin-sdk/app";
 import { Icon } from "./components/ui/icon";
@@ -7,7 +7,7 @@ import type { Material } from "./model";
 import type { GitChanges } from "./git-stats";
 import { executorDeleteAction, actionText, cardRows, elapsedMs, executorCounts, executorSummary, formatCalls, formatClock, formatDuration, formatTokens, resolveModel, stateLabel, ticketCodes, type Executor } from "./agents";
 import { explainError } from "./agent-error";
-import { commitPresentation, dateTime, displayAgentName, type Dict, type Lang } from "./i18n";
+import { commitKinds, commitPresentation, dateTime, displayAgentName, type Dict, type Lang } from "./i18n";
 import { chipSummary, githubCommitUrl, githubHistoryUrl, placePopover, readState, rollbackStep, toggle, visibleRows, writeState, type RollbackStep, type SectionId, type WidgetState } from "./widget-state";
 import { isImageHref, MaterialIcon, useThumbnail } from "./MaterialIcon";
 import { CARD_SCAN_EVENT } from "./card-chrome";
@@ -85,6 +85,48 @@ function SectionChip({ id, icon, label, text, tip, failed = false, aria, open, o
  </>;
 }
 
+type Published = NonNullable<Extract<GitChanges, { kind: "ok" }>["published"]>;
+
+/** "+40 −3" in the theme's colours, spelled out for screen readers; null is "no data". */
+function LineCounts({ added, removed, t }: { added: number | null; removed: number | null; t: Dict }) {
+ const counts = [
+  { value: added, sign: "+", label: t.publishedAdded, tone: "add" },
+  { value: removed, sign: "−", label: t.publishedRemoved, tone: "del" },
+ ];
+ return <span className="tm-published-lines">{counts.map(({ value, sign, label, tone }) => <span key={sign} className={value === null ? "tm-git-unknown" : "tm-git-" + tone}>
+  <span className="sr-only">{label + ": " + (value ?? t.publishedCountUnavailable)}</span>
+  <span aria-hidden="true">{value === null ? "—" : sign + value}</span>
+ </span>)}</span>;
+}
+
+/** What is not released yet: how many commits, their lines in total, where they are and of what kinds. Released: one line.
+    With a deploy mark (project.pending set) "released" means deployed, otherwise on GitHub. */
+function UnreleasedSummary({ published, t }: { published: Published; t: Dict }) {
+ const p = published.project;
+ if (!published.unreleased) return <p className="tm-unreleased-done"><Icon name="Check" aria-hidden />{p?.pending !== undefined ? t.publishedDeployed : t.publishedSynced}</p>;
+ const where = p && t.unreleasedWhere(p.commits, p.threads, p.pending);
+ // The kinds need every commit, so they always add up to the number above; three commits or fewer show their kinds in the list itself.
+ const kinds = p && p.commits > 3 && p.commits === published.commits.length ? commitKinds(published.commits.map(c => c.subject), t) : [];
+ return <div data-testid="tm-unreleased">
+  <p className="tm-published-h">{p ? t.unreleasedTitle : t.publishedPending}</p>
+  <p className="tm-unreleased-total">{p && <span>{t.commitCount(p.commits)}</span>}<LineCounts added={published.added} removed={published.removed} t={t} /></p>
+  {where && <p className="tm-published-note">{where}</p>}
+  {kinds.length > 0 && <p className="tm-unreleased-kinds"><span className="sr-only">{t.unreleasedKinds + ": "}</span>{kinds.map(([type, count], i) => <Fragment key={type}>{i > 0 && " · "}<span>{type + " " + count}</span></Fragment>)}</p>}
+ </div>;
+}
+
+/** Right panel: every unreleased commit of the project with its lines. */
+export function UnreleasedList({ git, t }: { git: GitState; t: Dict }) {
+ const published = git?.kind === "ok" ? git.published : undefined;
+ if (!published?.project || !published.unreleased) return null;
+ const rest = published.project.commits - published.commits.length;
+ return <div className="tm-unreleased-all">
+  <UnreleasedSummary published={published} t={t} />
+  <GitCommitList commits={published.commits} t={t} published />
+  {rest > 0 && <p className="tm-published-note">{t.more(rest)}</p>}
+ </div>;
+}
+
 export function GitCommitList({ commits, limit, t, published = false }: { commits: Extract<GitChanges, { kind: "ok" }>["recentCommits"]; limit?: number; t: Dict; published?: boolean }) {
  if (published) {
   if (!commits?.length) return <p className="tm-empty" role="status">{t.commitsUnavailable}</p>;
@@ -92,7 +134,7 @@ export function GitCommitList({ commits, limit, t, published = false }: { commit
    {commits.slice(0, limit).map(commit => {
     const { type, title } = commitPresentation(commit.subject, t);
     return <li key={commit.hash}>
-     <div className="tm-published-meta"><code dir="ltr">{commit.hash.slice(0, 7)}</code><span>{type}</span></div>
+     <div className="tm-published-meta"><code dir="ltr">{commit.hash.slice(0, 7)}</code><span>{type}</span>{commit.added !== undefined && commit.removed !== undefined && <LineCounts added={commit.added} removed={commit.removed} t={t} />}</div>
      <span className="tm-published-subject">{title || "–"}</span>
     </li>;
    })}
@@ -104,13 +146,6 @@ export function GitCommitList({ commits, limit, t, published = false }: { commit
    {commits.slice(0, limit).map(commit => <li key={commit.hash}><code>{commit.hash}</code><span>{commit.subject || "–"}</span></li>)}
   </ul> : <p className="tm-empty">{commits ? t.noCommits : t.commitsUnavailable}</p>}
  </div>;
-}
-
-/** Header label: with a deploy mark (project.pending set) "released" means deployed, otherwise on GitHub. */
-function publishedLabel(published: NonNullable<Extract<GitChanges, { kind: "ok" }>["published"]>, t: Dict): string {
- const p = published.project;
- if (p?.pending !== undefined) return published.unreleased ? t.publishedDeploy(p.commits, p.threads, p.pending) : t.publishedDeployed;
- return !published.unreleased ? t.publishedSynced : p ? t.publishedProject(p.commits, p.threads) : t.publishedPending;
 }
 
 type ServerState = NonNullable<Extract<GitChanges, { kind: "ok" }>["server"]>;
@@ -125,9 +160,9 @@ function Mark({ label, value, t }: { label: string; value: boolean | null; t: Di
  </span>;
 }
 
-/** "Common commit": the tip of the base branch on GitHub, its kind, and where it is: GitHub, the project folder, the server.
+/** The latest commit of the base branch on GitHub and where it is: GitHub, the project folder, the server.
     With a server command: the check button and the time of the last check; auto-checks while the Git section is open (the host limits how often it really runs). */
-function SharedGroup({ shared, server, onCheck, visible, t, lang }: { shared: SharedState; server: ServerState | undefined; onCheck: (mode: "auto" | "now") => Promise<void>; visible: boolean; t: Dict; lang: Lang }) {
+function SharedGroup({ name, shared, server, onCheck, visible, t, lang }: { name: string; shared: SharedState; server: ServerState | undefined; onCheck: (mode: "auto" | "now") => Promise<void>; visible: boolean; t: Dict; lang: Lang }) {
  const [busy, setBusy] = useState(false);
  const run = useCallback(async (mode: "auto" | "now") => { setBusy(true); try { await onCheck(mode); } catch { /* the group keeps the last state */ } finally { setBusy(false); } }, [onCheck]);
  const checkable = !!server;
@@ -139,31 +174,18 @@ function SharedGroup({ shared, server, onCheck, visible, t, lang }: { shared: Sh
  }, [visible, checkable]); // eslint-disable-line react-hooks/exhaustive-deps
  const checking = busy || !!server?.checking;
  const when = server && (server.checkedAt ? (server.error ? t.serverLastOk : t.serverChecked)(dateTime(server.checkedAt, lang)) : t.serverNotChecked);
- const { type, title } = commitPresentation(shared.subject, t);
- const [open, setOpen] = useState(false), listId = useId();
- const contents = shared.contents;
  return <div className="tm-published-group tm-published-server" data-testid="tm-server">
   <div className="tm-published-server-head">
-   <p className="tm-published-server-title"><span>{t.sharedCommit}</span><code className="tm-shared-pill" dir="ltr">{shared.short}</code><span className="tm-shared-type">{type}</span></p>
+   <p className="tm-published-ref" title={shared.subject}><Icon name="GitBranch" aria-hidden /><code dir="ltr">{name}</code><code className="tm-shared-pill" dir="ltr">{shared.short}</code></p>
    {server && <button type="button" className="tm-published-check" aria-label={t.serverCheck} title={t.serverCheck} aria-busy={checking} disabled={checking} onClick={() => void run("now")}>
     {checking ? <span className="tm-spinner" aria-hidden /> : <Icon name="RefreshCw" aria-hidden />}
    </button>}
   </div>
-  <p className="tm-published-server-subject" title={shared.subject}>{title || "–"}</p>
-  {/* The common commit is read from the branch on GitHub, so GitHub always has it. */}
+  {/* The commit is read from the branch on GitHub, so GitHub always has it. */}
   <p className="tm-shared-marks" aria-label={t.sharedWhere} data-testid="tm-shared-marks">
    <Mark label="GitHub" value={true} t={t} /><Mark label={t.markLocal} value={shared.local} t={t} /><Mark label={t.markServer} value={shared.server} t={t} />
   </p>
   {server && <p className="tm-published-note">{server.error && <span className="tm-published-server-error">{t.serverError[server.error]} · </span>}{when}</p>}
-  {contents && <>
-   <button type="button" className="tm-shared-toggle" aria-expanded={open} aria-controls={open ? listId : undefined} onClick={() => setOpen(o => !o)}>
-    <Icon name={open ? "ChevronUp" : "ChevronDown"} aria-hidden /><span>{t.sharedContents(contents.total)}</span>
-   </button>
-   {open && <div id={listId} data-testid="tm-shared-contents">
-    <GitCommitList commits={contents.commits} t={t} published />
-    {contents.total > contents.commits.length && <p className="tm-published-note">{t.more(contents.total - contents.commits.length)}</p>}
-   </div>}
-  </>}
  </div>;
 }
 
@@ -209,39 +231,40 @@ function RollbackRow({ entry, github, t, lang, onRollback }: { entry: DeployEntr
  </li>;
 }
 
-function GitDetails({ git, t, lang, onCheckServer, onRollback, visible }: { git: GitState; t: Dict; lang: Lang; onCheckServer: (mode: "auto" | "now") => Promise<void>; onRollback: (hash: string) => Promise<void>; visible: boolean }) {
- if (!git || git.kind !== "ok") {
-  const message = !git ? t.gitLoading : git.kind === "not-git" ? t.notGit : git.kind === "no-env" ? t.noEnv : git.message;
-  return <p className="tm-empty" role="status">{message}</p>;
- }
- const published = git.published;
- if (!published) return <p className="tm-empty" role="status">{t.publishedUnavailable}</p>;
- const counts = [
-  { value: published.added, sign: "+", label: t.publishedAdded, tone: "add" },
-  { value: published.removed, sign: "−", label: t.publishedRemoved, tone: "del" },
- ];
- const history = git.server?.history ?? [];
- const github = git.shared?.github ?? null, allUrl = githubHistoryUrl(github, published.ref);
- return <div className="tm-published-git">
-  <div className="tm-published-group">
-   <p className="tm-published-ref"><span className="tm-published-name"><Icon name="GitBranch" aria-hidden /><code dir="ltr">{published.ref}</code></span><span className="tm-published-state">{publishedLabel(published, t)}</span></p>
-   <p className="tm-published-lines">
-    {counts.map(({ value, sign, label, tone }) => <span key={sign} className={value === null ? "tm-git-unknown" : "tm-git-" + tone}>
-     <span className="sr-only">{label + ": " + (value ?? t.publishedCountUnavailable)}</span>
-     <span aria-hidden="true">{value === null ? "—" : sign + value}</span>
-    </span>)}
-   </p>
-  </div>
-  {git.shared && <SharedGroup shared={git.shared} server={git.server} onCheck={onCheckServer} visible={visible} t={t} lang={lang} />}
-  <div className="tm-published-group">
-   <p className="tm-published-h">{published.unreleased ? t.unreleasedTitle : t.recentCommits}</p>
-   <GitCommitList commits={published.commits} limit={3} t={t} published />
-  </div>
-  {history.length > 0 && <div className="tm-published-group" data-testid="tm-rollback">
-   <p className="tm-published-h">{t.rollbackTitle}</p>
+/** Earlier server commits behind one line; opens by itself when a rollback question is still waiting for an answer. */
+function RollbackGroup({ history, github, branch, t, lang, onRollback }: { history: DeployEntry[]; github: string | null; branch: string; t: Dict; lang: Lang; onRollback: (hash: string) => Promise<void> }) {
+ const [open, setOpen] = useState(() => [...rollbackRows.values()].includes("confirm")), listId = useId();
+ const allUrl = githubHistoryUrl(github, branch);
+ return <div className="tm-published-group" data-testid="tm-rollback">
+  <button type="button" className="tm-shared-toggle" aria-expanded={open} aria-controls={open ? listId : undefined} onClick={() => setOpen(o => !o)}>
+   <Icon name={open ? "ChevronUp" : "ChevronDown"} aria-hidden /><span>{t.rollbackTitle + ": " + history.length}</span>
+  </button>
+  {open && <div id={listId}>
    <ul className="tm-published-commits" aria-label={t.rollbackTitle}>{history.map(entry => <RollbackRow key={entry.hash + ":" + entry.since} entry={entry} github={github} t={t} lang={lang} onRollback={onRollback} />)}</ul>
    {allUrl && <button type="button" className="tm-textact tm-github-all" aria-label={t.githubAllAria} onClick={() => openWeb(allUrl)}><Icon name="ExternalLink" aria-hidden />{t.githubAll}</button>}
   </div>}
+ </div>;
+}
+
+function GitDetails({ git, t, lang, onCheckServer, onRollback, onViewAll, visible }: { git: GitState; t: Dict; lang: Lang; onCheckServer: (mode: "auto" | "now") => Promise<void>; onRollback: (hash: string) => Promise<void>; onViewAll: () => void; visible: boolean }) {
+ const published = git?.kind === "ok" ? git.published : undefined;
+ // "View all" sits right under the commits it continues; its number is the project's unreleased commits.
+ const total = published?.unreleased ? published.project?.commits ?? 0 : 0;
+ const viewAll = <button type="button" className="tm-view-all" onClick={onViewAll}>{total > 3 ? t.viewAllCount(total) : t.viewAll}</button>;
+ if (!git || git.kind !== "ok" || !published) {
+  const message = !git ? t.gitLoading : git.kind === "not-git" ? t.notGit : git.kind === "no-env" ? t.noEnv : git.kind === "error" ? git.message : t.publishedUnavailable;
+  return <><p className="tm-empty" role="status">{message}</p>{viewAll}</>;
+ }
+ const history = git.server?.history ?? [];
+ return <div className="tm-published-git">
+  <div className="tm-published-group"><UnreleasedSummary published={published} t={t} /></div>
+  <div className="tm-published-group">
+   {!published.unreleased && <p className="tm-published-h">{t.recentCommits}</p>}
+   <GitCommitList commits={published.commits} limit={3} t={t} published />
+   {viewAll}
+  </div>
+  {git.shared && <SharedGroup name={published.ref} shared={git.shared} server={git.server} onCheck={onCheckServer} visible={visible} t={t} lang={lang} />}
+  {history.length > 0 && <RollbackGroup history={history} github={git.shared?.github ?? null} branch={published.ref} t={t} lang={lang} onRollback={onRollback} />}
  </div>;
 }
 
@@ -397,11 +420,11 @@ export function ChatWidget({ threadId, data, git, lang, t, openAll, openThread, 
  const section = (id: SectionId, body: ReactNode) => <section id={"tm-sec-" + id} className="tm-wsec" aria-label={labels[id]}>
   {body}
   {id === "agents" && data?.executorsPartial && <p className="tm-empty">{t.partial}</p>}
-  <button type="button" className="tm-view-all" onClick={() => openAll(id)}>{t.viewAll}</button>
+  {id !== "git" && <button type="button" className="tm-view-all" onClick={() => openAll(id)}>{t.viewAll}</button>}
  </section>;
  let body: ReactNode = null;
  if (open === "git") {
-  body = section(open, <GitDetails git={git} t={t} lang={lang} onCheckServer={onCheckServer} onRollback={onRollback} visible={visible} />);
+  body = section(open, <GitDetails git={git} t={t} lang={lang} onCheckServer={onCheckServer} onRollback={onRollback} onViewAll={() => openAll("git")} visible={visible} />);
  } else if (open === "agents") {
   const { shown } = cardRows(list, 3);
   body = section(open, !data || !shown.length ? <p className="tm-empty" role="status">{data ? t.emptyAgents : error ? null : t.loading}</p> :

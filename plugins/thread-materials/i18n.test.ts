@@ -46,24 +46,21 @@ test("English executor names follow the same launch order as the shared Russian 
  assert.equal(displayAgentName(undefined, 3, "en"), undefined);
 });
 
-test("project label: commit and thread counts with plural forms", () => {
- assert.equal(DICT.ru.publishedProject(71, 16), "Не выпущено: 71 коммит в 16 тредах");
- assert.equal(DICT.ru.publishedProject(3, 1), "Не выпущено: 3 коммита в 1 треде");
- assert.equal(DICT.ru.publishedProject(12, 21), "Не выпущено: 12 коммитов в 21 треде");
- assert.equal(DICT.en.publishedProject(1, 1), "Not released: 1 commit in 1 thread");
- assert.equal(DICT.en.publishedProject(5, 2), "Not released: 5 commits in 2 threads");
+test("unreleased block: commit count and where the commits are", () => {
+ assert.deepEqual([71, 3, 12].map(DICT.ru.commitCount), ["71 коммит", "3 коммита", "12 коммитов"]);
+ assert.deepEqual([1, 5].map(DICT.en.commitCount), ["1 commit", "5 commits"]);
+ assert.equal(DICT.ru.unreleasedWhere(65, 6, 12), "в 6 тредах · на GitHub ждут выкладки: 12");
+ assert.equal(DICT.ru.unreleasedWhere(5, 1, 0), "в 1 треде");
+ assert.equal(DICT.ru.unreleasedWhere(5, 21), "в 21 треде");
+ assert.equal(DICT.ru.unreleasedWhere(3, 0, 2), "на GitHub ждут выкладки: 2");
+ assert.equal(DICT.ru.unreleasedWhere(12, 1, 12), "все на GitHub, ждут выкладки");
+ assert.equal(DICT.en.unreleasedWhere(65, 6, 12), "in 6 threads · on GitHub awaiting deploy: 12");
 });
 
-test("deploy labels: waiting on GitHub, threads only when there are any, all deployed", () => {
- assert.equal(DICT.ru.publishedDeploy(65, 6, 12), "Не выпущено: 65 коммитов в 6 тредах · на GitHub ждут выкладки: 12");
- assert.equal(DICT.ru.publishedDeploy(5, 1, 0), "Не выпущено: 5 коммитов в 1 треде");
- assert.equal(DICT.ru.publishedDeploy(3, 0, 2), "Не выпущено: 3 коммита · на GitHub ждут выкладки: 2");
- assert.equal(DICT.ru.publishedDeploy(12, 0, 12), "Ждут выкладки: 12 коммитов");
- assert.equal(DICT.ru.publishedDeploy(1, 1, 1), "Ждут выкладки: 1 коммит");
- assert.equal(DICT.ru.publishedDeployed, "Всё выпущено");
- assert.equal(DICT.en.publishedDeploy(65, 6, 12), "Not released: 65 commits in 6 threads · on GitHub awaiting deploy: 12");
- assert.equal(DICT.en.publishedDeploy(1, 0, 1), "Awaiting deploy: 1 commit");
- assert.equal(DICT.en.publishedDeployed, "All deployed");
+test("unreleased block: kinds of commits, the most frequent first", async () => {
+ const { commitKinds } = await import("./i18n.ts");
+ assert.deepEqual(commitKinds(["фича: a", "bug: b", "fix(ui): c", "без метки"], DICT.ru), [["Исправление", 2], ["Фича", 1], ["Изменение", 1]]);
+ assert.deepEqual(commitKinds([], DICT.ru), []);
 });
 
 test("rollback task: full hash, subject and the date the commit ran on the server", async () => {

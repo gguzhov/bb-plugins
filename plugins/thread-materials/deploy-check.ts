@@ -5,7 +5,7 @@
 import { execFile } from "node:child_process";
 import { open } from "node:fs/promises";
 import { basename, dirname, join, resolve } from "node:path";
-import { DEPLOYED_REF, git, githubRepo, parseLog, publishedBaseRef, type GitCommit } from "./git-stats.ts";
+import { DEPLOYED_REF, git, githubRepo, publishedBaseRef } from "./git-stats.ts";
 
 export type ServerFailure = "failed" | "timeout" | "bad-output" | "not-found" | "not-ancestor";
 // hash/subject: the deploy mark; checkedAt: last successful check in this host process; error: the last attempt failed.
@@ -13,9 +13,8 @@ export type ServerFailure = "failed" | "timeout" | "bad-output" | "not-found" | 
 export type DeployEntry = { hash: string; short: string; subject: string | null; since: number | null; until: number | null };
 export type ServerInfo = { hash: string | null; subject: string | null; checkedAt: number | null; error: ServerFailure | null; checking: boolean; history: DeployEntry[] };
 // The common commit: the tip of the base branch on GitHub. local/server: whether the project folder and the server have it; null when unknown.
-// github: the repository page when origin is on github.com. contents: commits since the previous release in the deploy journal, without merges (the newest SHARED_LIMIT of them and how many in all).
-export type SharedCommit = { hash: string; short: string; subject: string; local: boolean | null; server: boolean | null; contents?: { commits: GitCommit[]; total: number }; github: string | null };
-export const SHARED_LIMIT = 5;
+// github: the repository page when origin is on github.com.
+export type SharedCommit = { hash: string; short: string; subject: string; local: boolean | null; server: boolean | null; github: string | null };
 export const DEPLOY_LOG_MESSAGE = "bb: server check";
 export const HISTORY_LIMIT = 3;
 
@@ -160,7 +159,6 @@ export async function serverInfo(path: string): Promise<ServerInfo | undefined> 
 
 /**
  * The common commit and where it is. The server counts only after a successful check; no command, no check yet or a failed one: unknown.
- * The previous release is the newest commit of the journal (the deploy mark, then earlier server commits) other than the common commit.
  */
 export async function sharedCommit(path: string, server: ServerInfo | undefined): Promise<SharedCommit | undefined> {
  const deadline = Date.now() + 5000;
@@ -175,13 +173,6 @@ export async function sharedCommit(path: string, server: ServerInfo | undefined)
  const head = basename(at.key) === ".git" ? await git(dirname(at.key), ["rev-parse", "--verify", "-q", "HEAD"], deadline) : null;
  const local = head?.ok && head.out.trim() ? await has(head.out.trim()) : null;
  const checked = !!server?.hash && !server.error && server.checkedAt !== null;
- const mark = server ? await git(at.root, ["rev-parse", "--verify", "-q", DEPLOYED_REF + "^{commit}"], deadline) : null;
- const previous = [mark?.ok ? mark.out.trim() : "", ...(server?.history ?? []).map(e => e.hash)].find(h => h && h !== hash);
- const [log, count] = previous ? await Promise.all([
-  git(at.root, ["log", "--no-merges", "--no-show-signature", "--no-notes", "--encoding=UTF-8", "-z", "-n", String(SHARED_LIMIT), "--format=%h%x00%s", previous + ".." + hash, "--"], deadline),
-  git(at.root, ["rev-list", "--count", "--no-merges", previous + ".." + hash], deadline),
- ]) : [];
- const contents = log?.ok && count?.ok ? { commits: parseLog(log.out), total: Number(count.out.trim()) || 0 } : undefined;
  const origin = await git(at.root, ["remote", "get-url", "origin"], deadline);
- return { hash, short, subject: (subject ?? "").slice(0, 240), local, server: checked ? await has(DEPLOYED_REF) : null, ...(contents?.commits.length ? { contents } : {}), github: origin.ok ? githubRepo(origin.out) : null };
+ return { hash, short, subject: (subject ?? "").slice(0, 240), local, server: checked ? await has(DEPLOYED_REF) : null, github: origin.ok ? githubRepo(origin.out) : null };
 }

@@ -44,6 +44,13 @@ export function commitPresentation(subject: string, t: Dict): { type: string; ti
  return { type: t.commitType[type], title: scope ? scope + " · " + match[3] : match[3] };
 }
 
+/** How many commits of each kind, the most frequent first. */
+export function commitKinds(subjects: readonly string[], t: Dict): [type: string, count: number][] {
+ const counts = new Map<string, number>();
+ for (const subject of subjects) { const { type } = commitPresentation(subject, t); counts.set(type, (counts.get(type) ?? 0) + 1); }
+ return [...counts].sort((a, b) => b[1] - a[1]);
+}
+
 /** English names of the executors, in the same order as AGENT_NAMES in agent-names.ts (that file is shared with task-queue and stays Russian). */
 export const AGENT_NAMES_EN: readonly string[] = [
  "Neon", "Glitch", "Cipher", "Vector", "Nova", "Chrome", "Echo", "Quantum", "Pixel", "Zero", "Spark", "Byte", "Ghost", "Signal",
@@ -70,25 +77,24 @@ const en = {
  chipEmpty: "Nothing here yet",
  openSection: "Show", closeSection: "Hide",
  more: (n: number) => n + " more",
- viewAll: "View all",
+ viewAll: "View all", viewAllCount: (n: number) => "View all " + n,
  recentCommits: "Recent commits",
  noCommits: "This branch has no commits yet.",
  commitsUnavailable: "Commit history is unavailable.",
  publishedUnavailable: "Published branch is unavailable.",
  publishedPending: "Not released yet", publishedSynced: "All on GitHub",
- publishedProject: (commits: number, threads: number) => "Not released: " + commits + " " + pl("en", commits, ["commit", "commits"], ["", "", ""]) + " in " + threads + " " + pl("en", threads, ["thread", "threads"], ["", "", ""]),
- // With a deploy mark: pending are the unreleased commits already on GitHub; threads 0 means they are only in the base branch.
- publishedDeploy: (commits: number, threads: number, pending: number) => pending === commits ? "Awaiting deploy: " + commits + " " + pl("en", commits, ["commit", "commits"], ["", "", ""])
-  : "Not released: " + commits + " " + pl("en", commits, ["commit", "commits"], ["", "", ""]) + (threads ? " in " + threads + " " + pl("en", threads, ["thread", "threads"], ["", "", ""]) : "") + (pending ? " · on GitHub awaiting deploy: " + pending : ""),
+ // pending (only with a deploy mark): the unreleased commits already on GitHub; threads 0 means they are only in the base branch.
+ commitCount: (n: number) => n + " " + pl("en", n, ["commit", "commits"], ["", "", ""]),
+ unreleasedWhere: (commits: number, threads: number, pending = 0) => pending && pending === commits ? "all on GitHub, awaiting deploy"
+  : [threads ? "in " + threads + " " + pl("en", threads, ["thread", "threads"], ["", "", ""]) : "", pending ? "on GitHub awaiting deploy: " + pending : ""].filter(Boolean).join(" · "),
  publishedDeployed: "All deployed",
  serverCheck: "Check server",
  serverOn: "On server:",
  serverChecked: (time: string) => "checked " + time,
  serverLastOk: (time: string) => "last success " + time,
- sharedCommit: "Common commit", sharedWhere: "Where the common commit is", markLocal: "Local", markServer: "Server",
+ sharedWhere: "Where the latest commit is", markLocal: "Local", markServer: "Server",
  markState: { yes: "has it", no: "does not have it", unknown: "no data" },
- sharedContents: (n: number) => "Contents: " + n + " " + pl("en", n, ["commit", "commits"], ["", "", ""]),
- unreleasedTitle: "Not released", rollbackTitle: "Can roll back to",
+ unreleasedTitle: "Not released", unreleasedKinds: "What is inside", rollbackTitle: "Earlier releases",
  rollbackSince: (when: string) => "on server since " + when, rollbackUntil: (when: string) => "on server until " + when,
  learn: "Learn more", learnAria: (hash: string) => "Commit " + hash + " on GitHub", githubAll: "View all on GitHub", githubAllAria: "Branch history on GitHub",
  rollback: "Roll back", rollbackConfirm: (hash: string) => "Roll back to " + hash + "?", rollbackYes: "Roll back",
@@ -174,24 +180,23 @@ const ru: Dict = {
  chipEmpty: "Пока пусто",
  openSection: "Показать", closeSection: "Скрыть",
  more: n => "ещё " + n,
- viewAll: "Посмотреть всё",
+ viewAll: "Посмотреть всё", viewAllCount: n => "Посмотреть все " + n,
  recentCommits: "Последние коммиты",
  noCommits: "В этой ветке пока нет коммитов.",
  commitsUnavailable: "История коммитов недоступна.",
  publishedUnavailable: "Опубликованная ветка недоступна.",
  publishedPending: "Ещё не выпущено", publishedSynced: "Всё на GitHub",
- publishedProject: (commits, threads) => "Не выпущено: " + commits + " " + pluralRu(commits, "коммит", "коммита", "коммитов") + " в " + threads + " " + pluralRu(threads, "треде", "тредах", "тредах"),
- publishedDeploy: (commits, threads, pending) => pending === commits ? "Ждут выкладки: " + commits + " " + pluralRu(commits, "коммит", "коммита", "коммитов")
-  : "Не выпущено: " + commits + " " + pluralRu(commits, "коммит", "коммита", "коммитов") + (threads ? " в " + threads + " " + pluralRu(threads, "треде", "тредах", "тредах") : "") + (pending ? " · на GitHub ждут выкладки: " + pending : ""),
+ commitCount: n => n + " " + pluralRu(n, "коммит", "коммита", "коммитов"),
+ unreleasedWhere: (commits, threads, pending = 0) => pending && pending === commits ? "все на GitHub, ждут выкладки"
+  : [threads ? "в " + threads + " " + pluralRu(threads, "треде", "тредах", "тредах") : "", pending ? "на GitHub ждут выкладки: " + pending : ""].filter(Boolean).join(" · "),
  publishedDeployed: "Всё выпущено",
  serverCheck: "Проверить сервер",
  serverOn: "На сервере:",
  serverChecked: time => "проверено " + time,
  serverLastOk: time => "последняя удачная " + time,
- sharedCommit: "Общий коммит", sharedWhere: "Где общий коммит", markLocal: "Локально", markServer: "Сервер",
+ sharedWhere: "Где последний коммит", markLocal: "Локально", markServer: "Сервер",
  markState: { yes: "есть", no: "нет", unknown: "нет данных" },
- sharedContents: n => "Состав: " + n + " " + pluralRu(n, "коммит", "коммита", "коммитов"),
- unreleasedTitle: "Не выпущено", rollbackTitle: "Можно откатиться",
+ unreleasedTitle: "Не выпущено", unreleasedKinds: "Состав", rollbackTitle: "Прошлые выпуски",
  rollbackSince: when => "на сервере с " + when, rollbackUntil: when => "на сервере до " + when,
  learn: "Узнать", learnAria: hash => "Коммит " + hash + " на GitHub", githubAll: "Посмотреть все на GitHub", githubAllAria: "История ветки на GitHub",
  rollback: "Откатиться", rollbackConfirm: hash => "Откатить на " + hash + "?", rollbackYes: "Откатить",

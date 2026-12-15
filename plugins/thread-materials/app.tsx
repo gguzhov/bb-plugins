@@ -12,7 +12,7 @@ import {MaterialIcon} from "./MaterialIcon";
 import {cardChrome} from "./card-chrome";
 import {MaterialDialog} from "./MaterialDialog";
 import {dict, displayAgentName, resolveLang, type Dict, type Lang} from "./i18n";
-import {ChatWidget, GitCommitList, type GitState} from "./widget";
+import {ChatWidget, GitCommitList, UnreleasedList, type GitState} from "./widget";
 import {isSectionId, type SectionId} from "./widget-state";
 type Snapshot={materials:Material[];archived:Material[];executors:Executor[];leaderModel:string|null;executorsPartial:boolean;hasMore:boolean;childrenTruncated:boolean;hostId:string|null;notice:string;tickets:PlanTicket[]};
 /** Interface language from the plugin's `language` setting; auto follows the page, then the browser. */
@@ -200,6 +200,7 @@ function Materials({threadId,environment,widget=false,archiveOnly=false}:Experim
  {!widget&&errorBox}
  {native&&<>
  <div data-tm-section="git">
+  <UnreleasedList git={git} t={t}/>
   <GitLine git={git} t={t}/>
   {git?.kind==="ok"&&<GitCommitList commits={git.recentCommits} t={t}/>}
  </div>
