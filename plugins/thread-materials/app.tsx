@@ -106,7 +106,8 @@ function GitLine({git,t}:{git:GitState;t:Dict}){
 const tab={id:"materials",context:{kind:"thread" as const},availability:"fixed" as const,experimental_target:{validate:isSectionId}};
 type CommitTarget={hash:string;thread?:string};
 const isCommitTarget=(v:unknown):v is CommitTarget=>{const x=v as Partial<CommitTarget>|null;return !!x&&typeof x==="object"&&typeof x.hash==="string"&&/^[0-9a-f]{4,64}$/.test(x.hash)&&(x.thread===undefined||typeof x.thread==="string");};
-const commitTab={id:"commit",context:{kind:"thread" as const},availability:"fixed" as const,experimental_target:{validate:isCommitTarget}};
+// An action tab: bb declines to open a fixed tab that is hidden, and a commit tab without a commit has nothing to show.
+const commitTab={id:"commit",context:{kind:"thread" as const},availability:"action" as const};
 const previewTab={id:"file-preview",context:{kind:"thread" as const},availability:"fixed" as const,experimental_target:{validate:isPreviewPayload}};
 function PreviewBody({path,content,url}:{path:string;content:string;url:string}){
  const ext=path.split(".").pop()?.toLowerCase()||"";
@@ -114,11 +115,11 @@ function PreviewBody({path,content,url}:{path:string;content:string;url:string})
  if(ext==="html"||ext==="htm")return <iframe className="tm-preview-frame" title={path} src={url} sandbox="allow-same-origin"/>;
  return <pre className="tm-preview-raw">{content}</pre>;
 }
-function CommitTab({threadId}:ExperimentalThreadTabProps){
- const state=experimental_useFixedTabTarget<CommitTarget>(commitTab);const {lang,t}=useLang(),rpc=useRpc<typeof rpcContract>();
- const target=state?.target;
+function CommitTab({threadId,params}:ExperimentalThreadActionTabProps){
+ const {lang,t}=useLang(),rpc=useRpc<typeof rpcContract>();
+ const target=isCommitTarget(params)?params:null;
  const load=useCallback((hash:string)=>rpc.call("commit",{threadId,hash}),[rpc,threadId]);
- return <div className="tm-info" lang={lang} data-bb-plugin="thread-materials" data-bb-plugin-root="thread-materials">{target&&<CommitView key={target.hash} hash={target.hash} thread={target.thread} load={load} lang={lang} t={t}/>}</div>;
+ return <div className="tm-info" lang={lang} data-bb-plugin="thread-materials" data-bb-plugin-root="thread-materials">{target?<CommitView key={target.hash} hash={target.hash} thread={target.thread} load={load} lang={lang} t={t}/>:<p className="tm-empty">{t.commitMissing}</p>}</div>;
 }
 function FilePreviewTab(){
  const state=experimental_useFixedTabTarget<PreviewPayload>(previewTab);const {t}=useLang();
@@ -163,7 +164,7 @@ function Materials({threadId,environment,widget=false,archiveOnly=false}:Experim
  const [data,setData]=useState<Snapshot|null>(()=>(snapMemo.get(threadId+":1")?.data as Snapshot|undefined)??null),[error,setError]=useState(""),[pages,setPages]=useState(1),[busy,setBusy]=useState(false);
  const [removing,setRemoving]=useState<Material|null>(null),[actionBusy,setActionBusy]=useState(false),[actionError,setActionError]=useState("");
 
- const openCommit=(c:{hash:string;thread?:string})=>{panel.openTab({tab:commitTab,target:{hash:c.hash,...(c.thread?{thread:c.thread}:{})}});};
+ const openCommit=(c:{hash:string;thread?:string})=>{panel.openTab({tab:commitTab,title:t.commitTab+" "+c.hash.slice(0,8),params:{hash:c.hash,...(c.thread?{thread:c.thread}:{})}});};
  const openArchive=()=>{panel.openTab({tab:{id:"archive",context:{kind:"thread"},availability:"action"},title:t.archive});};
  const deletedExecutors=useRef(new Set<string>());
  const generation=useRef(0),inflight=useRef(false),stale=useRef(false);
@@ -248,7 +249,7 @@ export default definePluginApp(app=>{
  app.slots.experimental_tab({id:"archive",context:{kind:"thread"},availability:"action",title:boot.archive,icon:"Files",layout:"flush",component:props=><Materials {...props} archiveOnly/>});
  app.slots.experimental_tab({...tab,title:"Chat widget",icon:"MessageSquare",layout:"flush",component:Materials});
  app.slots.experimental_tab({...previewTab,title:boot.previewTab,icon:"FileText",layout:"flush",component:FilePreviewTab,useVisible:()=>experimental_useFixedTabTarget(previewTab)!==null});
- app.slots.experimental_tab({...commitTab,title:boot.commitTab,icon:"GitCommitHorizontal",layout:"flush",component:CommitTab,useVisible:()=>experimental_useFixedTabTarget(commitTab)!==null});
+ app.slots.experimental_tab({...commitTab,title:boot.commitTab,icon:"GitCommitHorizontal",layout:"flush",component:CommitTab,run:({experimental_panel:panel})=>{panel.openTab({tab,target:"git"});}});
  app.slots.fileOpener({id:"sidecar-preview",title:boot.previewTab,extensions:["json","jsonc"],component:SidecarFile});
  app.slots.experimental_tab({id:"agent-work",context:{kind:"thread"},availability:"action",title:boot.agentWork,icon:"Workflow",layout:"flush",component:AgentWork});
  app.slots.experimental_threadContextCardRow({id:"materials-widget",group:"zz_materials",order:0,component:props=><Materials {...props} widget/>});
