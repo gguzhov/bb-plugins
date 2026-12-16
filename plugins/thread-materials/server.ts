@@ -107,6 +107,16 @@ export default function plugin(bb:BbPluginApi){
   if(gitCache.size>=50)gitCache.delete(gitCache.keys().next().value!);
   gitCache.set(key,{expires:Date.now()+5000,value});return value;
  }
+ /** Asks the project's server which commit runs; true when it was asked, so git has to be read again. */
+ async function checkServer(environmentId:string,mode:"auto"|"now"|"task"):Promise<boolean>{
+  try{
+   const env=await bb.sdk.environments.get({environmentId});
+   if(!env?.path||!env.hostId)return false;
+   const {ran}=await host.call("checkServer",{path:env.path,mode},{hostId:env.hostId,timeoutMs:30000});
+   if(ran)gitCache.clear();
+   return ran;
+  }catch{return false;}
+ }
  async function agentModel(threadId:string):Promise<{model?:string;reasoningEffort?:string}>{
   const cached=modelCache.get(threadId);if(cached&&cached.expires>Date.now())return cached.model;
   try{const execution=await bb.sdk.threads.defaultExecutionOptions({threadId});const model={...(execution?.model?{model:execution.model}:{}),...(execution?.reasoningLevel?{reasoningEffort:execution.reasoningLevel}:{})};
@@ -262,11 +272,7 @@ export default function plugin(bb:BbPluginApi){
   git:({threadId})=>gitFor(threadId),
   checkServer:async({threadId,mode})=>{
    const thread=await bb.sdk.threads.get({threadId});
-   const env=thread.environmentId?await bb.sdk.environments.get({environmentId:thread.environmentId}):null;
-   if(!env?.path||!env.hostId)return {ran:false};
-   const r=await host.call("checkServer",{path:env.path,mode},{hostId:env.hostId,timeoutMs:30000}).catch(()=>({ran:false}));
-   if(r.ran)gitCache.clear();
-   return r;
+   return {ran:!!thread.environmentId&&await checkServer(thread.environmentId,mode)};
   },
   rollback:async({threadId,hash,lang})=>{
    for(const key of [...gitCache.keys()])gitCache.delete(key);
@@ -327,8 +333,16 @@ export default function plugin(bb:BbPluginApi){
  }}));
  // A finished turn or a child starting/finishing: widgets of the thread and its parent refresh (executors and git line).
  const touch=(thread:{id:string;parentThreadId?:string|null})=>{for(const key of [...gitCache.keys()])gitCache.delete(key);dropSnap(thread.id);if(thread.parentThreadId)dropSnap(thread.parentThreadId);bb.realtime.publish("changed",{threadId:thread.id});if(thread.parentThreadId)bb.realtime.publish("changed",{threadId:thread.parentThreadId});};
- bb.events.on("thread.idle",({thread})=>touch(thread));
+ // Every widget of the project rereads git: at once for the new commits, and again when the server turned out to run another commit.
+ const projectChanged=(projectId:string|null|undefined)=>{if(projectId)bb.realtime.publish("project",{projectId});};
+ const finished=async(thread:{id:string;parentThreadId?:string|null;projectId?:string|null;environmentId?:string|null})=>{
+  touch(thread);projectChanged(thread.projectId);
+  if(thread.projectId&&thread.environmentId&&await checkServer(thread.environmentId,"task"))projectChanged(thread.projectId);
+ };
+ bb.events.on("thread.idle",({thread})=>{void finished(thread);});
  bb.events.on("thread.active",({thread})=>touch(thread));
- bb.events.on("thread.failed",({thread})=>touch(thread));
+ bb.events.on("thread.failed",({thread})=>{void finished(thread);});
+ // An archived thread's branch leaves the count, a restored one comes back.
+ for(const event of ["thread.archived","thread.unarchived"] as const)bb.events.on(event,({thread})=>{touch(thread);projectChanged(thread.projectId);});
  bb.events.on("thread.deleted",async({thread})=>{await write(async()=>{await bb.storage.kv.delete("items:"+thread.id);await bb.storage.kv.delete("dispositions:"+thread.id);await bb.storage.kv.delete("material-index:"+thread.id);await bb.storage.kv.delete("agent-log:"+thread.id);await bb.storage.kv.delete("hidden-executors:"+thread.id);hydrating.delete(thread.id);});});
 }

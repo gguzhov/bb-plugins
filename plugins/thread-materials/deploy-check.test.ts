@@ -208,3 +208,15 @@ test("common commit: the GitHub page comes from origin only when it is on github
  sh(w, "remote", "set-url", "origin", "https://token@gitlab.com/acme/widgets.git");
  assert.equal((await shared(one))?.github, null);
 });
+
+test("a finished task: the server is asked at once while it lacks base commits, and not at all when it runs the base tip", async () => {
+ const { w, one, sha } = project();
+ const old = sha("origin/main~1"), tip = sha("origin/main");
+ setCommand(w, "echo " + old);
+ assert.deepEqual(await checkServer(one, "task", { now: 1_000 }), { ran: true });
+ assert.deepEqual(await checkServer(one, "auto", { now: 2_000 }), { ran: false }, "auto waits");
+ setCommand(w, "echo " + tip);
+ assert.deepEqual(await checkServer(one, "task", { now: 3_000 }), { ran: true }, "a task does not wait");
+ assert.equal(sha("refs/bb/deployed"), tip);
+ assert.deepEqual(await checkServer(one, "task", { now: 4_000 }), { ran: false }, "nothing is waiting for the server");
+});

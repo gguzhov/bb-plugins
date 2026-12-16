@@ -54,6 +54,8 @@ test("unreleased block: commit count and where the commits are", () => {
  assert.equal(DICT.ru.unreleasedWhere(5, 21), "в 21 треде");
  assert.equal(DICT.ru.unreleasedWhere(3, 0, 2), "на GitHub ждут выкладки: 2");
  assert.equal(DICT.ru.unreleasedWhere(12, 1, 12), "все на GitHub, ждут выкладки");
+ assert.equal(DICT.ru.threadWorkWhere(3, "main"), "в 3 тредах · ещё не в main");
+ assert.equal(DICT.en.threadWorkWhere(1, "main"), "in 1 thread · not in main yet");
  assert.equal(DICT.en.unreleasedWhere(65, 6, 12), "in 6 threads · on GitHub awaiting deploy: 12");
 });
 

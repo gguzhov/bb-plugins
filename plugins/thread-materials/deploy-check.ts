@@ -72,9 +72,9 @@ async function runCheck(root: string, cmd: string, base: string, timeoutMs: numb
 /**
  * Asks the server which commit runs and moves the deploy mark to it. `now` always runs; `auto` runs when the last attempt
  * for this repository is older than 10 minutes, or the base branch moved since then (a push, a deploy may follow) and the
- * last attempt is older than a minute. A check already running is joined, not repeated. Returns whether a check ran.
+ * last attempt is older than a minute; `task` (a thread of the project finished) runs unless the mark already is the base tip. A check already running is joined, not repeated. Returns whether a check ran.
  */
-export async function checkServer(path: string, mode: "auto" | "now", options: Options = {}): Promise<{ ran: boolean }> {
+export async function checkServer(path: string, mode: "auto" | "now" | "task", options: Options = {}): Promise<{ ran: boolean }> {
  const deadline = Date.now() + 10000;
  const at = await repo(path, deadline);
  if (!at) return { ran: false };
@@ -83,6 +83,10 @@ export async function checkServer(path: string, mode: "auto" | "now", options: O
  const baseRef = await publishedBaseRef(at.root, deadline);
  const baseTip = baseRef ? await git(at.root, ["rev-parse", "--verify", "-q", baseRef + "^{commit}"], deadline) : null;
  const base = baseTip?.ok ? baseTip.out.trim() : "";
+ if (mode === "task") {
+  const mark = await git(at.root, ["rev-parse", "--verify", "-q", DEPLOYED_REF + "^{commit}"], deadline);
+  if (mark.ok && mark.out.trim() === base) return { ran: false };
+ }
  const state = states.get(at.key) ?? {};
  states.set(at.key, state);
  if (state.running) return { ran: await state.running };

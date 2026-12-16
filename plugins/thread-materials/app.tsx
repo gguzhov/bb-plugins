@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type MouseEvent } from "react";
-import { definePluginApp,useRpc,useRealtime,useBbNavigate,useSettings, experimental_usePanelTabs, experimental_useAppPanel, experimental_useFixedTabTarget, Markdown, experimental_FileLink as FileLink, experimental_FilePreview as FilePreview, experimental_InfoSection as InfoSection, experimental_InfoList as InfoList, experimental_InfoListRow as InfoListRow, UrlLink, type ExperimentalThreadActionTabProps, type ExperimentalThreadTabProps } from "@get-bb/plugin-sdk/app";
+import { definePluginApp,useRpc,useRealtime,useBbNavigate,useBbContext,useSettings, experimental_usePanelTabs, experimental_useAppPanel, experimental_useFixedTabTarget, Markdown, experimental_FileLink as FileLink, experimental_FilePreview as FilePreview, experimental_InfoSection as InfoSection, experimental_InfoList as InfoList, experimental_InfoListRow as InfoListRow, UrlLink, type ExperimentalThreadActionTabProps, type ExperimentalThreadTabProps } from "@get-bb/plugin-sdk/app";
 import { isPreviewPayload, previewRequest, sidecarPath, type PreviewPayload } from "./preview-target";
 import type { PluginFileOpenerProps } from "@get-bb/plugin-sdk/app";
 import { Icon } from "./components/ui/icon";
@@ -70,12 +70,15 @@ const GIT_ROW='[data-bb-plugin="bb--git"] button[data-thread-context-card-row]';
 /** Git numbers for the thread's working folder: polled every 25 s while visible, and on this thread's signals. */
 function useGit(threadId:string,visibleRef:{current:boolean}):readonly [GitState,()=>Promise<void>]{
  const rpc=useRpc<typeof rpcContract>();const [git,setGit]=useState<GitState>(()=>(gitMemo.get(threadId)?.data as GitState)??null);
- const busy=useRef(false),stale=useRef(false);
- const load=useCallback(async()=>{if(busy.current)return;busy.current=true;try{const next=await rpc.call("git",{threadId}) as GitState;gitMemo.set(threadId,{at:Date.now(),data:next});setGit(prev=>sameJson(prev,next)?prev:next);}catch(e){setGit({kind:"error",message:e instanceof Error?e.message:String(e)});}finally{busy.current=false;}},[rpc,threadId]);
+ const {projectId}=useBbContext();
+ const busy=useRef(false),again=useRef(false),stale=useRef(false);
+ // A signal during a read asks for one more read: the running one may have started before the commit.
+ const load=useCallback(async():Promise<void>=>{if(busy.current){again.current=true;return;}busy.current=true;try{const next=await rpc.call("git",{threadId}) as GitState;gitMemo.set(threadId,{at:Date.now(),data:next});setGit(prev=>sameJson(prev,next)?prev:next);}catch(e){setGit({kind:"error",message:e instanceof Error?e.message:String(e)});}finally{busy.current=false;}if(again.current){again.current=false;await load();}},[rpc,threadId]);
  useEffect(()=>{const m=gitMemo.get(threadId);setGit((m?.data as GitState)??null);if(visibleRef.current&&(!m||Date.now()-m.at>25000))void load();else if(!visibleRef.current)stale.current=true;const t=setInterval(()=>{if(!document.hidden&&visibleRef.current)void load();},25000);return()=>clearInterval(t);},[load]);
- // Signals for this thread only; while hidden, remember and reread when it shows.
-
- useRealtime("changed",payload=>{if(!forThread(payload,threadId))return;if(visibleRef.current)void load();else stale.current=true;});
+ // Signals for this thread and for a finished task anywhere in its project; while hidden, remember and reread when it shows.
+ const refresh=()=>{if(visibleRef.current)void load();else stale.current=true;};
+ useRealtime("changed",payload=>{if(forThread(payload,threadId))refresh();});
+ useRealtime("project",payload=>{if(projectId&&(payload as {projectId?:unknown}|null)?.projectId===projectId)refresh();});
  const visibleNow=visibleRef.current;
  useEffect(()=>{if(visibleNow&&stale.current){stale.current=false;void load();}},[visibleNow,load]);
  return [git,load] as const;

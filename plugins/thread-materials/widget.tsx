@@ -104,27 +104,38 @@ function LineCounts({ added, removed, t }: { added: number | null; removed: numb
 function UnreleasedSummary({ published, t }: { published: Published; t: Dict }) {
  const p = published.project;
  if (!published.unreleased) return <p className="tm-unreleased-done"><Icon name="Check" aria-hidden />{p?.pending !== undefined ? t.publishedDeployed : t.publishedSynced}</p>;
- const where = p && t.unreleasedWhere(p.commits, p.threads, p.pending);
+ return <WorkSummary title={p ? t.unreleasedTitle : t.publishedPending} count={p?.commits} added={published.added} removed={published.removed} where={p && t.unreleasedWhere(p.commits, p.threads, p.pending)} commits={published.commits} t={t} />;
+}
+
+/** A heading, how many commits, their lines in total, where they are and of what kinds. */
+function WorkSummary({ title, count, added, removed, where, commits, t }: { title: string; count: number | undefined; added: number | null; removed: number | null; where: string | undefined; commits: Published["commits"]; t: Dict }) {
  // The kinds need every commit, so they always add up to the number above; three commits or fewer show their kinds in the list itself.
- const kinds = p && p.commits > 3 && p.commits === published.commits.length ? commitKinds(published.commits.map(c => c.subject), t) : [];
+ const kinds = count !== undefined && count > 3 && count === commits.length ? commitKinds(commits.map(c => c.subject), t) : [];
  return <div data-testid="tm-unreleased">
-  <p className="tm-published-h">{p ? t.unreleasedTitle : t.publishedPending}</p>
-  <p className="tm-unreleased-total">{p && <span>{t.commitCount(p.commits)}</span>}<LineCounts added={published.added} removed={published.removed} t={t} /></p>
+  <p className="tm-published-h">{title}</p>
+  <p className="tm-unreleased-total">{count !== undefined && <span>{t.commitCount(count)}</span>}<LineCounts added={added} removed={removed} t={t} /></p>
   {where && <p className="tm-published-note">{where}</p>}
-  {kinds.length > 0 && <p className="tm-unreleased-kinds"><span className="sr-only">{t.unreleasedKinds + ": "}</span>{kinds.map(([type, count], i) => <Fragment key={type}>{i > 0 && " · "}<span>{type + " " + count}</span></Fragment>)}</p>}
+  {kinds.length > 0 && <p className="tm-unreleased-kinds"><span className="sr-only">{t.unreleasedKinds + ": "}</span>{kinds.map(([type, n], i) => <Fragment key={type}>{i > 0 && " · "}<span>{type + " " + n}</span></Fragment>)}</p>}
  </div>;
 }
 
-/** Right panel: every unreleased commit of the project with its lines. */
+/** Commits that are ready in the project's threads and not in the base branch yet (only with a deploy mark: without one they are the unreleased ones). */
+function ThreadWorkSummary({ published, work, t }: { published: Published; work: NonNullable<Published["threads"]>; t: Dict }) {
+ return <WorkSummary title={t.threadWorkTitle} count={work.commits} added={work.added} removed={work.removed} where={t.threadWorkWhere(work.threads, published.ref.replace(/^[^/]+\//, ""))} commits={work.list} t={t} />;
+}
+
+/** Right panel: every unreleased commit of the project with its lines, then every commit still in the threads. */
 export function UnreleasedList({ git, t }: { git: GitState; t: Dict }) {
- const published = git?.kind === "ok" ? git.published : undefined;
- if (!published?.project || !published.unreleased) return null;
- const rest = published.project.commits - published.commits.length;
- return <div className="tm-unreleased-all">
-  <UnreleasedSummary published={published} t={t} />
-  <GitCommitList commits={published.commits} t={t} published />
-  {rest > 0 && <p className="tm-published-note">{t.more(rest)}</p>}
- </div>;
+ const published = git?.kind === "ok" ? git.published : undefined, work = published?.threads;
+ if (!published?.project || !published.unreleased && !work) return null;
+ const list = (commits: Published["commits"], total: number) => <>
+  <GitCommitList commits={commits} t={t} published />
+  {total > commits.length && <p className="tm-published-note">{t.more(total - commits.length)}</p>}
+ </>;
+ return <>
+  <div className="tm-unreleased-all"><UnreleasedSummary published={published} t={t} />{published.unreleased && list(published.commits, published.project.commits)}</div>
+  {work && <div className="tm-unreleased-all"><ThreadWorkSummary published={published} work={work} t={t} />{list(work.list, work.commits)}</div>}
+ </>;
 }
 
 export function GitCommitList({ commits, limit, t, published = false }: { commits: Extract<GitChanges, { kind: "ok" }>["recentCommits"]; limit?: number; t: Dict; published?: boolean }) {
@@ -248,8 +259,8 @@ function RollbackGroup({ history, github, branch, t, lang, onRollback }: { histo
 
 function GitDetails({ git, t, lang, onCheckServer, onRollback, onViewAll, visible }: { git: GitState; t: Dict; lang: Lang; onCheckServer: (mode: "auto" | "now") => Promise<void>; onRollback: (hash: string) => Promise<void>; onViewAll: () => void; visible: boolean }) {
  const published = git?.kind === "ok" ? git.published : undefined;
- // "View all" sits right under the commits it continues; its number is the project's unreleased commits.
- const total = published?.unreleased ? published.project?.commits ?? 0 : 0;
+ // "View all" counts what the right panel lists: the unreleased commits and the ones still in the threads.
+ const work = published?.threads, total = (published?.unreleased ? published.project?.commits ?? 0 : 0) + (work?.commits ?? 0);
  const viewAll = <button type="button" className="tm-view-all" onClick={onViewAll}>{total > 3 ? t.viewAllCount(total) : t.viewAll}</button>;
  if (!git || git.kind !== "ok" || !published) {
   const message = !git ? t.gitLoading : git.kind === "not-git" ? t.notGit : git.kind === "no-env" ? t.noEnv : git.kind === "error" ? git.message : t.publishedUnavailable;
@@ -259,10 +270,12 @@ function GitDetails({ git, t, lang, onCheckServer, onRollback, onViewAll, visibl
  return <div className="tm-published-git">
   <div className="tm-published-group"><UnreleasedSummary published={published} t={t} /></div>
   <div className="tm-published-group">
-   {!published.unreleased && <p className="tm-published-h">{t.recentCommits}</p>}
-   <GitCommitList commits={published.commits} limit={3} t={t} published />
-   {viewAll}
+   {published.unreleased ? <GitCommitList commits={published.commits} limit={3} t={t} published />
+    : work ? <><ThreadWorkSummary published={published} work={work} t={t} /><GitCommitList commits={work.list} limit={3} t={t} published /></>
+    : <><p className="tm-published-h">{t.recentCommits}</p><GitCommitList commits={published.commits} limit={3} t={t} published /></>}
+   {!(published.unreleased && work) && viewAll}
   </div>
+  {published.unreleased && work && <div className="tm-published-group"><ThreadWorkSummary published={published} work={work} t={t} />{viewAll}</div>}
   {git.shared && <SharedGroup name={published.ref} shared={git.shared} server={git.server} onCheck={onCheckServer} visible={visible} t={t} lang={lang} />}
   {history.length > 0 && <RollbackGroup history={history} github={git.shared?.github ?? null} branch={published.ref} t={t} lang={lang} onRollback={onRollback} />}
  </div>;

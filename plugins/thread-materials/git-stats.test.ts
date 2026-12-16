@@ -383,7 +383,9 @@ test("deploy mark behind the base: only base commits after it count, thread bran
  // bb/one is now on GitHub but not deployed; the hotfix has no thread branch at all; bb/two is still only a thread branch.
  const r = await gitChanges(one, { branches: two_roots });
  assert.ok(r.kind === "ok");
- const { commits, ...counts } = view(r);
+ const { commits, threads, ...counts } = view(r);
+ // What bb/two has on top of the base is shown apart and is not part of the counts.
+ assert.deepEqual({ ...threads, list: threads?.list.map(c => c.subject).sort() }, { commits: 2, threads: 1, added: 1 + 2, removed: 1, list: ["bug: Второй тред", "ui: Второй тред ещё"] });
  assert.deepEqual(counts, { ref: "origin/main", added: 4 + 2, removed: 0, unreleased: true, project: { commits: 2, threads: 0, pending: 2 } });
  // The whole list, and its lines add up to the counts above.
  assert.deepEqual(commits, ["bug: Срочная правка", "фича: Первый тред"]);
@@ -407,9 +409,11 @@ test("no deploy mark: counts against the base branch as before", async () => {
  sh(w, "update-ref", "refs/bb/deployed", "origin/main");
  const marked = await gitChanges(one, { branches: two_roots });
  assert.deepEqual(marked.kind === "ok" && [marked.published?.unreleased, marked.published?.project], [false, { commits: 0, threads: 0, pending: 0 }]);
+ assert.deepEqual(marked.kind === "ok" && [marked.published?.threads?.commits, marked.published?.threads?.threads], [3, 2], "the thread work is still shown");
  sh(w, "update-ref", "-d", "refs/bb/deployed");
  const r = await gitChanges(one, { branches: two_roots });
  assert.deepEqual(r.kind === "ok" && r.published?.project, { commits: 3, threads: 2 });
+ assert.equal(r.kind === "ok" && r.published?.threads, undefined, "without a mark the same commits are the unreleased ones");
 });
 
 test("a deploy mark that is not an ancestor of the base or not a commit is ignored", async () => {

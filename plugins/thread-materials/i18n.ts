@@ -88,6 +88,7 @@ const en = {
  unreleasedWhere: (commits: number, threads: number, pending = 0) => pending && pending === commits ? "all on GitHub, awaiting deploy"
   : [threads ? "in " + threads + " " + pl("en", threads, ["thread", "threads"], ["", "", ""]) : "", pending ? "on GitHub awaiting deploy: " + pending : ""].filter(Boolean).join(" · "),
  publishedDeployed: "All deployed",
+ threadWorkTitle: "Done in threads", threadWorkWhere: (threads: number, base: string) => "in " + threads + " " + pl("en", threads, ["thread", "threads"], ["", "", ""]) + " · not in " + base + " yet",
  serverCheck: "Check server",
  serverOn: "On server:",
  serverChecked: (time: string) => "checked " + time,
@@ -190,6 +191,7 @@ const ru: Dict = {
  unreleasedWhere: (commits, threads, pending = 0) => pending && pending === commits ? "все на GitHub, ждут выкладки"
   : [threads ? "в " + threads + " " + pluralRu(threads, "треде", "тредах", "тредах") : "", pending ? "на GitHub ждут выкладки: " + pending : ""].filter(Boolean).join(" · "),
  publishedDeployed: "Всё выпущено",
+ threadWorkTitle: "Сделано в тредах", threadWorkWhere: (threads, base) => "в " + threads + " " + pluralRu(threads, "треде", "тредах", "тредах") + " · ещё не в " + base,
  serverCheck: "Проверить сервер",
  serverOn: "На сервере:",
  serverChecked: time => "проверено " + time,

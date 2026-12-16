@@ -1,6 +1,6 @@
 {
   "name": "bb-plugin-thread-materials",
-  "version": "0.10.23",
+  "version": "0.10.24",
   "type": "module",
   "engines": {
     "bb": ">=0.49",

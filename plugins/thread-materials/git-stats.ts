@@ -10,7 +10,9 @@ import type { ServerInfo, SharedCommit } from "./deploy-check.ts";
 export type GitCommit = { hash: string; subject: string; added?: number; removed?: number };
 // ref: the base branch on GitHub; counts and commits are what the thread has on top of it (or, when nothing, the latest published commits).
 // project: set when the counts cover every live thread branch of the bb project, not only this thread.
-export type PublishedGit = { ref: string; added: number | null; removed: number | null; commits: GitCommit[]; unreleased: boolean; project?: { commits: number; threads: number; pending?: number } };
+// threads: with a deploy mark, commits of the live thread branches that the base branch does not have yet; they are not part of the counts above.
+export type ThreadWork = { commits: number; threads: number; added: number; removed: number; list: GitCommit[] };
+export type PublishedGit = { ref: string; added: number | null; removed: number | null; commits: GitCommit[]; unreleased: boolean; project?: { commits: number; threads: number; pending?: number }; threads?: ThreadWork };
 export type FileCount = { path: string; added: number | null; removed: number | null };
 export type GitChanges =
  | { kind: "ok"; branch: string; base: "upstream" | "merge-base" | "head"; baseRef: string | null; added: number; removed: number; files: number; uncommitted: { added: number; removed: number; files: number }; unpushedCommits: number; truncated: boolean; elapsedMs: number; top?: FileCount[]; recentCommits?: GitCommit[]; published?: PublishedGit; server?: ServerInfo; shared?: SharedCommit }
@@ -203,8 +205,9 @@ export function parseCandidates(out: string): Candidate[] {
  * change (patch-id) or a commit with the same author time and subject (a transplant whose conflicts were resolved keeps both).
  * The same rules merge copies of one change across branches (an executor's commit and its copy in the parent thread's branch).
  * A whole branch is released when merging it into the target leaves the target's tree as it is.
+ * `ignoreMark` gives the count without the mark: what the thread branches have on top of the base branch.
  */
-async function projectUnreleased(root: string, baseRef: string, branches: readonly ProjectBranch[], current: { name: string; sha: string }, deadline: number): Promise<ProjectUnreleased | null> {
+async function projectUnreleased(root: string, baseRef: string, branches: readonly ProjectBranch[], current: { name: string; sha: string }, deadline: number, ignoreMark = false): Promise<ProjectUnreleased | null> {
  const [refs, baseTip] = await Promise.all([
   git(root, ["for-each-ref", "--format=%(objectname) %(refname)", "refs/heads/"], deadline),
   git(root, ["rev-parse", "--verify", "-q", baseRef + "^{commit}"], deadline),
@@ -212,7 +215,7 @@ async function projectUnreleased(root: string, baseRef: string, branches: readon
  if (!refs.ok || !baseTip.ok || !baseTip.out.trim()) return null;
  const base = baseTip.out.trim();
  // A mark that is not a commit or not an ancestor of the base is ignored: the block falls back to the base branch.
- const mark = await git(root, ["rev-parse", "--verify", "-q", DEPLOYED_REF + "^{commit}"], deadline);
+ const mark = ignoreMark ? { ok: false, out: "" } : await git(root, ["rev-parse", "--verify", "-q", DEPLOYED_REF + "^{commit}"], deadline);
  const deployed = mark.ok && mark.out.trim() && (await git(root, ["merge-base", "--is-ancestor", mark.out.trim(), base], deadline)).ok ? mark.out.trim() : null;
  const target = deployed ?? base;
  const tips = new Map<string, string>();
@@ -234,7 +237,7 @@ async function projectUnreleased(root: string, baseRef: string, branches: readon
  const cached = projectCache.get(key);
  if (cached) return cached;
  const value = (async (): Promise<ProjectUnreleased | null> => {
-  // With a deploy mark only the base branch counts: what is on GitHub and not on the server yet. Thread branches are work in progress.
+  // With a deploy mark only the base branch counts: what is on GitHub and not on the server yet. Thread branches are counted apart, by a call with ignoreMark.
   const shas = deployed ? [] : [...new Set([...named.values()].map(e => e.sha))];
   // One symmetric range per branch: git drops its commits whose change the base got after that branch's fork point.
   const [lists, onBase] = await Promise.all([
@@ -362,14 +365,17 @@ export async function gitChanges(cwd: string, options: Options = {}): Promise<Gi
  const own = ahead.ok ? parseLog(ahead.out) : [];
  // shortcut: counts are from the thread's own base; if the base branch is another ref than that base (local upstream), they are unknown.
  const sameBase = !!publishedBase && publishedBase.ref === compareRef && base !== "head";
- const project = publishedBase && options.branches && hasHead
-  ? await projectUnreleased(root, publishedBase.ref, options.branches, { name: symbolic.ok && symbolic.out.trim() ? symbolic.out.trim() : "HEAD", sha: head.out.trim() }, deadline)
+ const count = (ignoreMark: boolean) => publishedBase && options.branches && hasHead
+  ? projectUnreleased(root, publishedBase.ref, options.branches, { name: symbolic.ok && symbolic.out.trim() ? symbolic.out.trim() : "HEAD", sha: head.out.trim() }, deadline, ignoreMark)
   : null;
+ // Without a mark both calls have the same cache key and are one computation.
+ const [project, work] = await Promise.all([count(false), count(true)]);
  const published: PublishedGit | undefined = publishedBase && (project ? {
   ref: publishedBase.ref.slice(remoteRefPrefix.length),
   added: project.added, removed: project.removed,
   commits: project.count ? project.commits : publishedBase.commits, unreleased: project.count > 0,
   project: { commits: project.count, threads: project.threads, ...(project.deployed ? { pending: project.pending } : {}) },
+  ...(project.deployed && work?.count ? { threads: { commits: work.count, threads: work.threads, added: work.added, removed: work.removed, list: work.commits } } : {}),
  } : {
   ref: publishedBase.ref.slice(remoteRefPrefix.length),
   added: sameBase ? t.added + newLines : null, removed: sameBase ? t.removed : null,
