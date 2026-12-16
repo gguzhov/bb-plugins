@@ -7,7 +7,7 @@ import type { Material } from "./model";
 import type { GitChanges } from "./git-stats";
 import { executorDeleteAction, actionText, cardRows, elapsedMs, executorCounts, executorSummary, formatCalls, formatClock, formatDuration, formatTokens, resolveModel, stateLabel, ticketCodes, type Executor } from "./agents";
 import { explainError } from "./agent-error";
-import { commitPresentation, dateTime, displayAgentName, type Dict, type Lang } from "./i18n";
+import { commitPresentation, commitStatus, dateTime, displayAgentName, type Dict, type Lang } from "./i18n";
 import { chipSummary, githubCommitUrl, githubHistoryUrl, placePopover, readState, rollbackStep, toggle, visibleRows, writeState, type RollbackStep, type SectionId, type WidgetState } from "./widget-state";
 import { isImageHref, MaterialIcon, useThumbnail } from "./MaterialIcon";
 import { CARD_SCAN_EVENT } from "./card-chrome";
@@ -121,7 +121,7 @@ function WorkGroup({ work, limit, t }: { work: Work; limit?: number; t: Dict }) 
  return <div data-testid="tm-unreleased">
   {work.title && <p className="tm-published-h">{work.title}</p>}
   <p className="tm-unreleased-total">{work.count !== undefined && <span>{t.commitCount(work.count)}</span>}<LineCounts added={work.added} removed={work.removed} t={t} /></p>
-  <Marks places={work.places} label={t.changesWhere} t={t} />
+  <Marks places={work.places} t={t} />
   <GitCommitList commits={work.commits} limit={limit} t={t} published />
   {rest > 0 && <p className="tm-published-note">{t.more(rest)}</p>}
  </div>;
@@ -168,15 +168,15 @@ function Mark({ label, value, t }: { label: string; value: boolean | null; t: Di
 }
 
 /** The way of a change: the project's threads and folder, GitHub, the server. */
-function Marks({ places, label, t }: { places: Places; label: string; t: Dict }) {
- return <p className="tm-shared-marks" aria-label={label} data-testid="tm-shared-marks">
+function Marks({ places, t }: { places: Places; t: Dict }) {
+ return <p className="tm-shared-marks" aria-label={t.changesWhere} data-testid="tm-shared-marks">
   <Mark label={t.markLocal} value={places.local} t={t} /><Mark label="GitHub" value={places.github} t={t} /><Mark label={t.markServer} value={places.server} t={t} />
  </p>;
 }
 
-/** The latest commit of the base branch on GitHub; where it is (`marks`) only when no change waits above with its own marks.
+/** The latest commit of the base branch on GitHub; whether it is loaded everywhere.
     With a server command: the check button and the time of the last check; auto-checks while the Git section is open (the host limits how often it really runs). */
-function SharedGroup({ name, marks, shared, server, onCheck, visible, t, lang }: { name: string; marks: boolean; shared: SharedState; server: ServerState | undefined; onCheck: (mode: "auto" | "now") => Promise<void>; visible: boolean; t: Dict; lang: Lang }) {
+function SharedGroup({ name, shared, server, onCheck, visible, t, lang }: { name: string; shared: SharedState; server: ServerState | undefined; onCheck: (mode: "auto" | "now") => Promise<void>; visible: boolean; t: Dict; lang: Lang }) {
  const [busy, setBusy] = useState(false);
  const run = useCallback(async (mode: "auto" | "now") => { setBusy(true); try { await onCheck(mode); } catch { /* the group keeps the last state */ } finally { setBusy(false); } }, [onCheck]);
  const checkable = !!server;
@@ -188,6 +188,7 @@ function SharedGroup({ name, marks, shared, server, onCheck, visible, t, lang }:
  }, [visible, checkable]); // eslint-disable-line react-hooks/exhaustive-deps
  const checking = busy || !!server?.checking;
  const when = server && (server.checkedAt ? (server.error ? t.serverLastOk : t.serverChecked)(dateTime(server.checkedAt, lang)) : t.serverNotChecked);
+ const status = commitStatus(shared.local, shared.server, t);
  return <div className="tm-published-group tm-published-server" data-testid="tm-server">
   <div className="tm-published-server-head">
    <p className="tm-published-ref" title={shared.subject}><Icon name="GitBranch" aria-hidden /><code dir="ltr">{name}</code><code className="tm-shared-pill" dir="ltr">{shared.short}</code></p>
@@ -196,7 +197,7 @@ function SharedGroup({ name, marks, shared, server, onCheck, visible, t, lang }:
    </button>}
   </div>
   {/* The commit is read from the branch on GitHub, so GitHub always has it. */}
-  {marks && <Marks places={{ local: shared.local, github: true, server: shared.server }} label={t.sharedWhere} t={t} />}
+  <p className="tm-shared-status" data-state={status.state} data-testid="tm-shared-status">{status.state === "loading" ? <Icon name="Clock" aria-hidden /> : <Icon name="Check" aria-hidden />}{status.text}</p>
   {server && <p className="tm-published-note">{server.error && <span className="tm-published-server-error">{t.serverError[server.error]} · </span>}{when}</p>}
  </div>;
 }
@@ -243,14 +244,12 @@ function RollbackRow({ entry, github, t, lang, onRollback }: { entry: DeployEntr
  </li>;
 }
 
-/** Earlier server commits behind one line; opens by itself when a rollback question is still waiting for an answer. */
+/** Earlier server commits behind a button; opens by itself when a rollback question is still waiting for an answer. */
 function RollbackGroup({ history, github, branch, t, lang, onRollback }: { history: DeployEntry[]; github: string | null; branch: string; t: Dict; lang: Lang; onRollback: (hash: string) => Promise<void> }) {
  const [open, setOpen] = useState(() => [...rollbackRows.values()].includes("confirm")), listId = useId();
  const allUrl = githubHistoryUrl(github, branch);
  return <div className="tm-published-group" data-testid="tm-rollback">
-  <button type="button" className="tm-shared-toggle" aria-expanded={open} aria-controls={open ? listId : undefined} onClick={() => setOpen(o => !o)}>
-   <Icon name={open ? "ChevronUp" : "ChevronDown"} aria-hidden /><span>{t.rollbackTitle + ": " + history.length}</span>
-  </button>
+  <button type="button" className="tm-view-all tm-rollback-show" aria-expanded={open} aria-controls={open ? listId : undefined} onClick={() => setOpen(o => !o)}>{open ? t.rollbackHide : t.rollbackShow}</button>
   {open && <div id={listId}>
    <ul className="tm-published-commits" aria-label={t.rollbackTitle}>{history.map(entry => <RollbackRow key={entry.hash + ":" + entry.since} entry={entry} github={github} t={t} lang={lang} onRollback={onRollback} />)}</ul>
    {allUrl && <button type="button" className="tm-textact tm-github-all" aria-label={t.githubAllAria} onClick={() => openWeb(allUrl)}><Icon name="ExternalLink" aria-hidden />{t.githubAll}</button>}
@@ -274,7 +273,7 @@ function GitDetails({ git, t, lang, onCheckServer, onRollback, onViewAll, visibl
    <div className="tm-published-group"><p className="tm-unreleased-done"><Icon name="Check" aria-hidden />{published.project?.pending !== undefined ? t.publishedDeployed : t.publishedSynced}</p></div>
    <div className="tm-published-group"><p className="tm-published-h">{t.recentCommits}</p><GitCommitList commits={published.commits} limit={3} t={t} published />{viewAll}</div>
   </>}
-  {git.shared && <SharedGroup name={published.ref} marks={!waiting.length} shared={git.shared} server={git.server} onCheck={onCheckServer} visible={visible} t={t} lang={lang} />}
+  {git.shared && <SharedGroup name={published.ref} shared={git.shared} server={git.server} onCheck={onCheckServer} visible={visible} t={t} lang={lang} />}
   {history.length > 0 && <RollbackGroup history={history} github={git.shared?.github ?? null} branch={published.ref} t={t} lang={lang} onRollback={onRollback} />}
  </div>;
 }

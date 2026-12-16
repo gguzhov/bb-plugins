@@ -51,6 +51,17 @@ test("unreleased block: commit count", () => {
  assert.deepEqual([1, 5].map(DICT.en.commitCount), ["1 commit", "5 commits"]);
 });
 
+test("latest commit: loaded everywhere, loading with the missing places, or only what is known", async () => {
+ const { commitStatus } = await import("./i18n.ts");
+ const ru = (local: boolean | null, server: boolean | null) => commitStatus(local, server, DICT.ru);
+ assert.deepEqual(ru(true, true), { state: "done", text: "Загружен везде" });
+ assert.deepEqual(ru(true, false), { state: "loading", text: "Загружается · ещё нет на сервере" });
+ assert.deepEqual(ru(false, false), { state: "loading", text: "Загружается · ещё нет локально и на сервере" });
+ assert.deepEqual(ru(false, null), { state: "loading", text: "Загружается · ещё нет локально" });
+ assert.deepEqual(ru(true, null), { state: "partly", text: "Загружен на GitHub и локально" });
+ assert.deepEqual(ru(null, true), { state: "partly", text: "Загружен на GitHub" });
+});
+
 test("rollback task: full hash, subject and the date the commit ran on the server", async () => {
  const { rollbackTask, dateTime } = await import("./i18n.ts");
  const hash = "7d28f9c9" + "0".repeat(32), at = Date.UTC(2026, 11, 10, 7, 38);

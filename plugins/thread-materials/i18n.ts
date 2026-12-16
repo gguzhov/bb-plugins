@@ -44,6 +44,12 @@ export function commitPresentation(subject: string, t: Dict): { type: string; ti
  return { type: t.commitType[type], title: scope ? scope + " · " + match[3] : match[3] };
 }
 
+/** Whether the latest commit of the base branch has reached the project folder and the server; null is "no data", so it is neither loaded nor missing. */
+export function commitStatus(local: boolean | null, server: boolean | null, t: Dict): { state: "done" | "loading" | "partly"; text: string } {
+ if (local === false || server === false) return { state: "loading", text: t.commitLoading(local === false, server === false) };
+ return local && server ? { state: "done", text: t.commitEverywhere } : { state: "partly", text: t.commitPartly(!!local) };
+}
+
 /** English names of the executors, in the same order as AGENT_NAMES in agent-names.ts (that file is shared with task-queue and stays Russian). */
 export const AGENT_NAMES_EN: readonly string[] = [
  "Neon", "Glitch", "Cipher", "Vector", "Nova", "Chrome", "Echo", "Quantum", "Pixel", "Zero", "Spark", "Byte", "Ghost", "Signal",
@@ -82,9 +88,10 @@ const en = {
  serverOn: "On server:",
  serverChecked: (time: string) => "checked " + time,
  serverLastOk: (time: string) => "last success " + time,
- sharedWhere: "Where the latest commit is", changesWhere: "Where the changes are", commitThread: "Thread: ", markLocal: "Local", markServer: "Server",
+ commitEverywhere: "Loaded everywhere", commitLoading: (local: boolean, server: boolean) => "Loading · not " + [local ? "local" : "", server ? "on the server" : ""].filter(Boolean).join(" or ") + " yet",
+ commitPartly: (local: boolean) => "Loaded to GitHub" + (local ? " and local" : ""), changesWhere: "Where the changes are", commitThread: "Thread: ", markLocal: "Local", markServer: "Server",
  markState: { yes: "has it", no: "does not have it", unknown: "no data" },
- unreleasedTitle: "Not released", rollbackTitle: "Earlier releases",
+ unreleasedTitle: "Not released", rollbackTitle: "Earlier releases", rollbackShow: "View earlier releases", rollbackHide: "Hide earlier releases",
  rollbackSince: (when: string) => "on server since " + when, rollbackUntil: (when: string) => "on server until " + when,
  learn: "Learn more", learnAria: (hash: string) => "Commit " + hash + " on GitHub", githubAll: "View all on GitHub", githubAllAria: "Branch history on GitHub",
  rollback: "Roll back", rollbackConfirm: (hash: string) => "Roll back to " + hash + "?", rollbackYes: "Roll back",
@@ -182,9 +189,10 @@ const ru: Dict = {
  serverOn: "На сервере:",
  serverChecked: time => "проверено " + time,
  serverLastOk: time => "последняя удачная " + time,
- sharedWhere: "Где последний коммит", changesWhere: "Где изменения", commitThread: "Тред: ", markLocal: "Локально", markServer: "Сервер",
+ commitEverywhere: "Загружен везде", commitLoading: (local, server) => "Загружается · ещё нет " + [local ? "локально" : "", server ? "на сервере" : ""].filter(Boolean).join(" и "),
+ commitPartly: local => "Загружен на GitHub" + (local ? " и локально" : ""), changesWhere: "Где изменения", commitThread: "Тред: ", markLocal: "Локально", markServer: "Сервер",
  markState: { yes: "есть", no: "нет", unknown: "нет данных" },
- unreleasedTitle: "Не выпущено", rollbackTitle: "Прошлые выпуски",
+ unreleasedTitle: "Не выпущено", rollbackTitle: "Прошлые выпуски", rollbackShow: "Посмотреть прошлые выпуски", rollbackHide: "Скрыть прошлые выпуски",
  rollbackSince: when => "на сервере с " + when, rollbackUntil: when => "на сервере до " + when,
  learn: "Узнать", learnAria: hash => "Коммит " + hash + " на GitHub", githubAll: "Посмотреть все на GitHub", githubAllAria: "История ветки на GitHub",
  rollback: "Откатиться", rollbackConfirm: hash => "Откатить на " + hash + "?", rollbackYes: "Откатить",

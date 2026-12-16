@@ -197,9 +197,10 @@ p.tm-pop-muted{margin-top:4px}
 .tm-shared-mark[data-state=yes] svg{color:color-mix(in oklab,var(--success) 55%,var(--foreground))}
 .tm-shared-mark[data-state=no] svg{color:var(--destructive-text,var(--destructive))}
 .tm-shared-mark[data-state=unknown] svg{color:var(--muted-foreground)}
-.tm-panel.tm-widget .tm-shared-toggle{display:flex;align-items:center;gap:4px;width:100%;min-height:28px;margin:0;padding:0 4px 0 0;border:0;border-radius:6px;background:transparent;color:var(--muted-foreground);font:inherit;font-size:11.5px;text-align:left;cursor:pointer}
-.tm-panel.tm-widget .tm-shared-toggle:hover{background:var(--accent);color:var(--foreground)}
-.tm-shared-toggle:focus-visible{outline:2px solid var(--ring);outline-offset:1px}
+.tm-shared-status{display:flex;align-items:center;gap:4px;margin:2px 0 0;font-size:12px;line-height:20px;color:var(--foreground)}
+.tm-widget .tm-shared-status svg{width:14px;height:14px;flex:none;color:color-mix(in oklab,var(--success) 55%,var(--foreground))}
+.tm-widget .tm-shared-status[data-state=loading] svg{color:var(--muted-foreground)}
+.tm-widget .tm-rollback-show{margin-top:0}
 .tm-published-note{margin:0;font-size:11px;line-height:16px;color:var(--muted-foreground);overflow-wrap:anywhere}
 .tm-published-server-error{color:var(--destructive-text,var(--destructive))}
 .tm-panel.tm-widget .tm-published-check{flex:none;display:grid;place-items:center;width:28px;height:28px;min-height:28px;margin:0 -4px 0 0;padding:0;border:0;border-radius:6px;background:transparent;color:var(--muted-foreground);cursor:pointer}
@@ -217,7 +218,7 @@ p.tm-pop-muted{margin-top:4px}
 .tm-panel.tm-widget .tm-github-all{margin:2px 0 0 -6px}
 .tm-panel .tm-rollback-confirm{padding:4px 0 0;color:var(--foreground)}
 .tm-rollback-confirm>span{flex:1 0 100%}
-@media(pointer:coarse),(max-width:430px){.tm-panel.tm-widget .tm-published-check{width:44px;height:44px;min-height:44px;margin:-8px -8px -8px 0}.tm-panel.tm-widget .tm-rollback-btn,.tm-panel.tm-widget .tm-rollback-learn{height:44px;min-height:44px}.tm-panel.tm-widget .tm-shared-toggle{min-height:44px}}
+@media(pointer:coarse),(max-width:430px){.tm-panel.tm-widget .tm-published-check{width:44px;height:44px;min-height:44px;margin:-8px -8px -8px 0}.tm-panel.tm-widget .tm-rollback-btn,.tm-panel.tm-widget .tm-rollback-learn{height:44px;min-height:44px}}
 .tm-published-lines{display:inline-flex;gap:8px;margin-left:auto;font-weight:600;white-space:nowrap;font-variant-numeric:tabular-nums}
 .tm-published-lines .tm-git-add{color:color-mix(in oklab,var(--success) 55%,var(--foreground))}
 .tm-published-lines .tm-git-del{color:color-mix(in oklab,var(--destructive-text,var(--destructive)) 85%,var(--foreground))}
