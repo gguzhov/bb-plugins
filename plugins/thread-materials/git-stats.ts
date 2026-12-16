@@ -7,7 +7,8 @@ import { join } from "node:path";
 import type { ServerInfo, SharedCommit } from "./deploy-check.ts";
 
 // added/removed: lines of this commit; set for the project's unreleased commits, whose sums are the block's counts.
-export type GitCommit = { hash: string; subject: string; added?: number; removed?: number };
+// branch: the thread branch the commit was made in; thread: that thread's title, added by the plugin server.
+export type GitCommit = { hash: string; subject: string; added?: number; removed?: number; branch?: string; thread?: string };
 // ref: the base branch on GitHub; counts and commits are what the thread has on top of it (or, when nothing, the latest published commits).
 // project: set when the counts cover every live thread branch of the bb project, not only this thread.
 // threads: with a deploy mark, commits of the live thread branches that the base branch does not have yet; they are not part of the counts above.
@@ -132,7 +133,7 @@ async function readPublished(root: string, preferred: string, deadline: number):
  return { ref, commits: log.ok ? parseLog(log.out) : [] };
 }
 
-type ThreadRow = { id?: string; parentThreadId?: string | null; archivedAt?: number | null; environmentBranchName?: string | null };
+export type ThreadRow = { id?: string; parentThreadId?: string | null; archivedAt?: number | null; environmentBranchName?: string | null; title?: string | null; titleFallback?: string | null; createdAt?: number };
 
 /** Branches of a project's live threads (not archived, with a branch), each with its top-level thread, without repeats. */
 export function projectBranches(threads: readonly ThreadRow[]): ProjectBranch[] {
@@ -152,7 +153,7 @@ export function projectBranches(threads: readonly ThreadRow[]): ProjectBranch[] 
 }
 
 /** Reads every page of the project's threads; undefined when the list cannot be read, so the caller falls back to the thread's own branch. */
-export async function loadProjectBranches(list: (offset: number, limit: number) => Promise<readonly ThreadRow[]>): Promise<ProjectBranch[] | undefined> {
+export async function loadProjectThreads(list: (offset: number, limit: number) => Promise<readonly ThreadRow[]>): Promise<ThreadRow[] | undefined> {
  const all: ThreadRow[] = [];
  try {
   for (let page = 0; page < 10; page++) {
@@ -160,10 +161,23 @@ export async function loadProjectBranches(list: (offset: number, limit: number) 
    all.push(...rows);
    if (rows.length < 200) break;
   }
-  return projectBranches(all);
+  return all;
  } catch {
   return undefined;
  }
+}
+
+/** Gives each unreleased commit the title of the thread it was made in. Threads that share a branch (reviewers in their lead's copy) leave it to the first one. */
+export function nameThreads(git: GitChanges, threads: readonly ThreadRow[]): GitChanges {
+ if (git.kind !== "ok" || !git.published) return git;
+ const titles = new Map<string, string>();
+ for (const t of [...threads].sort((a, b) => (a.createdAt ?? 0) - (b.createdAt ?? 0))) {
+  const title = t.title || t.titleFallback;
+  if (t.environmentBranchName && title && !titles.has(t.environmentBranchName)) titles.set(t.environmentBranchName, title.slice(0, 240));
+ }
+ const named = (list: GitCommit[]) => list.map(c => c.branch && titles.has(c.branch) ? { ...c, thread: titles.get(c.branch)! } : c);
+ const { commits, threads: work } = git.published;
+ return { ...git, published: { ...git.published, commits: named(commits), ...(work ? { threads: { ...work, list: named(work.list) } } : {}) } };
 }
 
 // pending: of the unreleased changes, those already in the base branch on GitHub and waiting to be deployed (only with a deploy mark).
@@ -286,19 +300,29 @@ async function projectUnreleased(root: string, baseRef: string, branches: readon
   const released = new Set<number>();
   candidates.forEach((c, i) => { if (inBase.has(c.at + "\t" + c.subject)) released.add(find(i)); });
   // Candidates come newest first, so the first member of a group stands for it.
-  const kept: Candidate[] = [], live = new Set<string>(), groups = new Set<number>(), pendingGroups = new Set<number>();
+  const kept: { commit: Candidate; group: number }[] = [], live = new Set<string>(), groups = new Set<number>(), pendingGroups = new Set<number>();
   candidates.forEach((c, i) => {
    const g = find(i);
    if (released.has(g)) return;
    if (baseHashes.has(c.hash)) pendingGroups.add(g);
    live.add(c.hash);
-   if (!groups.has(g)) { groups.add(g); kept.push(c); }
+   if (!groups.has(g)) { groups.add(g); kept.push({ commit: c, group: g }); }
   });
   const roots = new Set<string>();
   for (const e of named.values()) if (perSha.get(e.sha)?.some(h => live.has(h))) for (const r of e.roots) roots.add(r);
+  // Where a commit was made: that branch's reflog has a "commit" line for it, a merge into another branch leaves none there.
+  // After a rebase there is no such line either: then the branch with the fewest unreleased commits that holds it.
+  const madeIn = new Map<string, string>(), branchOf = new Map<number, string>();
+  await inPool([...named.keys()], 8, async name => {
+   const log = await git(root, ["log", "-g", "--format=%H%x09%gs", "refs/heads/" + name, "--"], deadline);
+   if (log.ok) for (const line of log.out.split("\n")) { const m = /^([0-9a-f]{40,64})\tcommit\b/.exec(line); if (m && live.has(m[1]!)) madeIn.set(m[1]!, name); }
+  });
+  const holders = [...named].map(([name, e]) => ({ name, own: perSha.get(e.sha) ?? [] })).sort((a, b) => a.own.length - b.own.length);
+  candidates.forEach((c, i) => { if (madeIn.has(c.hash)) branchOf.set(find(i), madeIn.get(c.hash)!); });
+  candidates.forEach((c, i) => { const g = find(i), holder = !branchOf.has(g) && holders.find(h => h.own.includes(c.hash)); if (holder) branchOf.set(g, holder.name); });
   return {
-   added: kept.reduce((s, c) => s + c.added, 0), removed: kept.reduce((s, c) => s + c.removed, 0),
-   count: kept.length, threads: roots.size, pending: pendingGroups.size, deployed: !!deployed, commits: kept.slice(0, UNRELEASED_LIMIT).map(c => ({ hash: c.short, subject: c.subject.slice(0, 240), added: c.added, removed: c.removed })),
+   added: kept.reduce((s, k) => s + k.commit.added, 0), removed: kept.reduce((s, k) => s + k.commit.removed, 0),
+   count: kept.length, threads: roots.size, pending: pendingGroups.size, deployed: !!deployed, commits: kept.slice(0, UNRELEASED_LIMIT).map(({ commit: c, group }) => ({ hash: c.short, subject: c.subject.slice(0, 240), added: c.added, removed: c.removed, ...(branchOf.has(group) ? { branch: branchOf.get(group)! } : {}) })),
   };
  })();
  if (projectCache.size >= 20) projectCache.delete(projectCache.keys().next().value!);

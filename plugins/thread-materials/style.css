@@ -183,8 +183,9 @@ p.tm-pop-muted{margin-top:4px}
 .tm-unreleased-total{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:0 12px;margin:0;font-size:16px;line-height:24px;font-weight:600;color:var(--foreground)}
 .tm-unreleased-done{display:flex;align-items:center;gap:6px;margin:0;font-size:13px;line-height:20px;font-weight:600;color:var(--foreground)}
 .tm-unreleased-done svg{width:14px;height:14px;flex:none;color:color-mix(in oklab,var(--success) 55%,var(--foreground))}
-.tm-unreleased-kinds{margin:4px 0 0;font-size:12px;line-height:18px;color:var(--foreground)}
-.tm-unreleased-kinds>span{white-space:nowrap}
+.tm-commit-pills{display:flex;gap:4px;min-width:0;margin-top:2px;font-size:11px;line-height:18px}
+.tm-commit-pills>span{flex:none;padding:0 7px;border:1px solid transparent;border-radius:999px;background:var(--accent);color:var(--foreground);white-space:nowrap}
+.tm-commit-pills>.tm-commit-thread{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;border-color:var(--border);background:transparent;color:var(--muted-foreground)}
 .tm-unreleased-all{margin-bottom:12px;padding-bottom:4px;border-bottom:1px solid var(--border)}
 .tm-published-group+.tm-published-group{margin-top:8px;padding-top:8px;border-top:1px solid var(--border)}
 .tm-published-h{margin:0 0 2px;font-size:11px;line-height:16px;font-weight:500;color:var(--muted-foreground)}

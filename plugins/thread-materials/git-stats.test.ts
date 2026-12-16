@@ -228,7 +228,7 @@ test("a shallow clone still shows the published tip and zero counts", async () =
  assert.deepEqual([r.published?.added, r.published?.removed], [0, 0]);
 });
 
-import { loadProjectBranches, projectBranches } from "./git-stats.ts";
+import { loadProjectThreads, nameThreads, projectBranches } from "./git-stats.ts";
 
 /** Base repo plus two thread worktrees on bb/one and bb/two, as bb lays them out. */
 function project() {
@@ -317,10 +317,10 @@ test("project branches: archived threads and threads without a branch are left o
 });
 
 test("project branches: an unreadable thread list falls back to the thread's own branch", async () => {
- assert.equal(await loadProjectBranches(async () => { throw new Error("no access"); }), undefined);
+ assert.equal(await loadProjectThreads(async () => { throw new Error("no access"); }), undefined);
  const pages: number[] = [];
- const all = await loadProjectBranches(async offset => { pages.push(offset); return offset === 0 ? Array.from({ length: 200 }, (_, i) => ({ id: "t" + i, archivedAt: null, environmentBranchName: "bb/" + i })) : [{ id: "last", archivedAt: null, environmentBranchName: "bb/last" }]; });
- assert.deepEqual([pages, all?.length, all?.at(-1)], [[0, 200], 201, { name: "bb/last", root: "last" }]);
+ const all = await loadProjectThreads(async offset => { pages.push(offset); return offset === 0 ? Array.from({ length: 200 }, (_, i) => ({ id: "t" + i, archivedAt: null, environmentBranchName: "bb/" + i })) : [{ id: "last", archivedAt: null, environmentBranchName: "bb/last" }]; });
+ assert.deepEqual([pages, all?.length, all?.at(-1)], [[0, 200], 201, { id: "last", archivedAt: null, environmentBranchName: "bb/last" }]);
  const { one } = project();
  writeFileSync(join(one, "draft.md"), lines(5));
  const r = await gitChanges(one, { branches: undefined });
@@ -401,6 +401,28 @@ test("deploy mark equal to the base and empty thread branches: +0 -0, all deploy
  assert.ok(r.kind === "ok");
  assert.deepEqual([r.published?.added, r.published?.removed, r.published?.unreleased, r.published?.project], [0, 0, false, { commits: 0, threads: 0, pending: 0 }]);
  assert.deepEqual(r.published?.commits, parseLogShort(w));
+});
+
+test("a commit is named after the thread it was made in, not the one it was merged into", async () => {
+ const { w, one, two } = project();
+ sh(w, "update-ref", "refs/bb/deployed", "origin/main");
+ sh(one, "merge", "-q", "--no-edit", "bb/two");
+ const threads = [
+  { id: "r", environmentBranchName: "bb/two", title: "Ревью", createdAt: 3 },
+  { id: "t2", environmentBranchName: "bb/two", title: "Второй", createdAt: 2 },
+  { id: "t1", environmentBranchName: "bb/one", title: null, titleFallback: "Первый", createdAt: 1 },
+ ];
+ const read = async () => {
+  const r = nameThreads(await gitChanges(one, { branches: projectBranches(threads) }), threads);
+  assert.ok(r.kind === "ok");
+  return r.published?.threads?.list.map(c => [c.subject, c.thread]).sort();
+ };
+ const expected = [["bug: Второй тред", "Второй"], ["ui: Второй тред ещё", "Второй"], ["фича: Первый тред", "Первый"]];
+ assert.deepEqual(await read(), expected);
+ // Without the line in the reflog: the branch with the fewest commits that holds it.
+ sh(two, "reflog", "expire", "--expire=now", "refs/heads/bb/two");
+ sh(two, "commit", "-q", "--allow-empty", "-m", "пусто");
+ assert.deepEqual((await read())?.filter(([s]) => s !== "пусто"), expected);
 });
 
 test("no deploy mark: counts against the base branch as before", async () => {

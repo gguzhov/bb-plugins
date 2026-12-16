@@ -1,4 +1,4 @@
-import { Fragment, useCallback, useEffect, useLayoutEffect, useId, useRef, useState, type FocusEvent as ReactFocusEvent, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode, type RefObject } from "react";
+import { useCallback, useEffect, useLayoutEffect, useId, useRef, useState, type FocusEvent as ReactFocusEvent, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import { experimental_copyToClipboard as copyToClipboard } from "@get-bb/plugin-sdk/app";
 import { Icon } from "./components/ui/icon";
@@ -7,7 +7,7 @@ import type { Material } from "./model";
 import type { GitChanges } from "./git-stats";
 import { executorDeleteAction, actionText, cardRows, elapsedMs, executorCounts, executorSummary, formatCalls, formatClock, formatDuration, formatTokens, resolveModel, stateLabel, ticketCodes, type Executor } from "./agents";
 import { explainError } from "./agent-error";
-import { commitKinds, commitPresentation, dateTime, displayAgentName, type Dict, type Lang } from "./i18n";
+import { commitPresentation, dateTime, displayAgentName, type Dict, type Lang } from "./i18n";
 import { chipSummary, githubCommitUrl, githubHistoryUrl, placePopover, readState, rollbackStep, toggle, visibleRows, writeState, type RollbackStep, type SectionId, type WidgetState } from "./widget-state";
 import { isImageHref, MaterialIcon, useThumbnail } from "./MaterialIcon";
 import { CARD_SCAN_EVENT } from "./card-chrome";
@@ -99,43 +99,38 @@ function LineCounts({ added, removed, t }: { added: number | null; removed: numb
  </span>)}</span>;
 }
 
-/** What is not released yet: how many commits, their lines in total, where they are and of what kinds. Released: one line.
-    With a deploy mark (project.pending set) "released" means deployed, otherwise on GitHub. */
-function UnreleasedSummary({ published, t }: { published: Published; t: Dict }) {
- const p = published.project;
- if (!published.unreleased) return <p className="tm-unreleased-done"><Icon name="Check" aria-hidden />{p?.pending !== undefined ? t.publishedDeployed : t.publishedSynced}</p>;
- return <WorkSummary title={p ? t.unreleasedTitle : t.publishedPending} count={p?.commits} added={published.added} removed={published.removed} where={p && t.unreleasedWhere(p.commits, p.threads, p.pending)} commits={published.commits} t={t} />;
+type Places = { local: boolean | null; github: boolean | null; server: boolean | null };
+type Work = { title?: string; count: number | undefined; added: number | null; removed: number | null; commits: Published["commits"]; places: Places };
+
+/** Changes on their way to the server, the closest to it first: commits of the base branch that wait for a deploy, then commits that are
+    only in the project's threads. The second part is there with a deploy mark; without one those commits are the unreleased ones. */
+function waitingWork(git: Extract<GitChanges, { kind: "ok" }>, t: Dict): Work[] {
+ const { published } = git, work = published?.threads, list: Work[] = [];
+ if (published?.unreleased) {
+  const p = published.project, onGitHub = p?.pending !== undefined;
+  list.push({ title: p ? t.unreleasedTitle : t.publishedPending, count: p?.commits, added: published.added, removed: published.removed, commits: published.commits,
+   places: onGitHub ? { local: git.shared?.local ?? null, github: true, server: false } : { local: true, github: false, server: null } });
+ }
+ if (work) list.push({ count: work.commits, added: work.added, removed: work.removed, commits: work.list, places: { local: true, github: false, server: false } });
+ return list;
 }
 
-/** A heading, how many commits, their lines in total, where they are and of what kinds. */
-function WorkSummary({ title, count, added, removed, where, commits, t }: { title: string; count: number | undefined; added: number | null; removed: number | null; where: string | undefined; commits: Published["commits"]; t: Dict }) {
- // The kinds need every commit, so they always add up to the number above; three commits or fewer show their kinds in the list itself.
- const kinds = count !== undefined && count > 3 && count === commits.length ? commitKinds(commits.map(c => c.subject), t) : [];
+/** How many commits, their lines in total and where they are now, then the commits: all of them or the newest `limit`. */
+function WorkGroup({ work, limit, t }: { work: Work; limit?: number; t: Dict }) {
+ const rest = limit === undefined && work.count !== undefined ? work.count - work.commits.length : 0;
  return <div data-testid="tm-unreleased">
-  <p className="tm-published-h">{title}</p>
-  <p className="tm-unreleased-total">{count !== undefined && <span>{t.commitCount(count)}</span>}<LineCounts added={added} removed={removed} t={t} /></p>
-  {where && <p className="tm-published-note">{where}</p>}
-  {kinds.length > 0 && <p className="tm-unreleased-kinds"><span className="sr-only">{t.unreleasedKinds + ": "}</span>{kinds.map(([type, n], i) => <Fragment key={type}>{i > 0 && " · "}<span>{type + " " + n}</span></Fragment>)}</p>}
+  {work.title && <p className="tm-published-h">{work.title}</p>}
+  <p className="tm-unreleased-total">{work.count !== undefined && <span>{t.commitCount(work.count)}</span>}<LineCounts added={work.added} removed={work.removed} t={t} /></p>
+  <Marks places={work.places} label={t.changesWhere} t={t} />
+  <GitCommitList commits={work.commits} limit={limit} t={t} published />
+  {rest > 0 && <p className="tm-published-note">{t.more(rest)}</p>}
  </div>;
 }
 
-/** Commits that are ready in the project's threads and not in the base branch yet (only with a deploy mark: without one they are the unreleased ones). */
-function ThreadWorkSummary({ published, work, t }: { published: Published; work: NonNullable<Published["threads"]>; t: Dict }) {
- return <WorkSummary title={t.threadWorkTitle} count={work.commits} added={work.added} removed={work.removed} where={t.threadWorkWhere(work.threads, published.ref.replace(/^[^/]+\//, ""))} commits={work.list} t={t} />;
-}
-
-/** Right panel: every unreleased commit of the project with its lines, then every commit still in the threads. */
+/** Right panel: every commit that is not on the server yet. */
 export function UnreleasedList({ git, t }: { git: GitState; t: Dict }) {
- const published = git?.kind === "ok" ? git.published : undefined, work = published?.threads;
- if (!published?.project || !published.unreleased && !work) return null;
- const list = (commits: Published["commits"], total: number) => <>
-  <GitCommitList commits={commits} t={t} published />
-  {total > commits.length && <p className="tm-published-note">{t.more(total - commits.length)}</p>}
- </>;
- return <>
-  <div className="tm-unreleased-all"><UnreleasedSummary published={published} t={t} />{published.unreleased && list(published.commits, published.project.commits)}</div>
-  {work && <div className="tm-unreleased-all"><ThreadWorkSummary published={published} work={work} t={t} />{list(work.list, work.commits)}</div>}
- </>;
+ if (git?.kind !== "ok" || !git.published?.project) return null;
+ return <>{waitingWork(git, t).map((work, i) => <div key={i} className="tm-unreleased-all"><WorkGroup work={work} t={t} /></div>)}</>;
 }
 
 export function GitCommitList({ commits, limit, t, published = false }: { commits: Extract<GitChanges, { kind: "ok" }>["recentCommits"]; limit?: number; t: Dict; published?: boolean }) {
@@ -145,8 +140,9 @@ export function GitCommitList({ commits, limit, t, published = false }: { commit
    {commits.slice(0, limit).map(commit => {
     const { type, title } = commitPresentation(commit.subject, t);
     return <li key={commit.hash}>
-     <div className="tm-published-meta"><code dir="ltr">{commit.hash.slice(0, 7)}</code><span>{type}</span>{commit.added !== undefined && commit.removed !== undefined && <LineCounts added={commit.added} removed={commit.removed} t={t} />}</div>
+     <div className="tm-published-meta"><code dir="ltr">{commit.hash.slice(0, 7)}</code>{commit.added !== undefined && commit.removed !== undefined && <LineCounts added={commit.added} removed={commit.removed} t={t} />}</div>
      <span className="tm-published-subject">{title || "–"}</span>
+     <div className="tm-commit-pills"><span>{type}</span>{commit.thread && <span className="tm-commit-thread" title={commit.thread}><span className="sr-only">{t.commitThread}</span>{commit.thread}</span>}</div>
     </li>;
    })}
   </ul>;
@@ -171,9 +167,16 @@ function Mark({ label, value, t }: { label: string; value: boolean | null; t: Di
  </span>;
 }
 
-/** The latest commit of the base branch on GitHub and where it is: GitHub, the project folder, the server.
+/** The way of a change: the project's threads and folder, GitHub, the server. */
+function Marks({ places, label, t }: { places: Places; label: string; t: Dict }) {
+ return <p className="tm-shared-marks" aria-label={label} data-testid="tm-shared-marks">
+  <Mark label={t.markLocal} value={places.local} t={t} /><Mark label="GitHub" value={places.github} t={t} /><Mark label={t.markServer} value={places.server} t={t} />
+ </p>;
+}
+
+/** The latest commit of the base branch on GitHub; where it is (`marks`) only when no change waits above with its own marks.
     With a server command: the check button and the time of the last check; auto-checks while the Git section is open (the host limits how often it really runs). */
-function SharedGroup({ name, shared, server, onCheck, visible, t, lang }: { name: string; shared: SharedState; server: ServerState | undefined; onCheck: (mode: "auto" | "now") => Promise<void>; visible: boolean; t: Dict; lang: Lang }) {
+function SharedGroup({ name, marks, shared, server, onCheck, visible, t, lang }: { name: string; marks: boolean; shared: SharedState; server: ServerState | undefined; onCheck: (mode: "auto" | "now") => Promise<void>; visible: boolean; t: Dict; lang: Lang }) {
  const [busy, setBusy] = useState(false);
  const run = useCallback(async (mode: "auto" | "now") => { setBusy(true); try { await onCheck(mode); } catch { /* the group keeps the last state */ } finally { setBusy(false); } }, [onCheck]);
  const checkable = !!server;
@@ -193,9 +196,7 @@ function SharedGroup({ name, shared, server, onCheck, visible, t, lang }: { name
    </button>}
   </div>
   {/* The commit is read from the branch on GitHub, so GitHub always has it. */}
-  <p className="tm-shared-marks" aria-label={t.sharedWhere} data-testid="tm-shared-marks">
-   <Mark label="GitHub" value={true} t={t} /><Mark label={t.markLocal} value={shared.local} t={t} /><Mark label={t.markServer} value={shared.server} t={t} />
-  </p>
+  {marks && <Marks places={{ local: shared.local, github: true, server: shared.server }} label={t.sharedWhere} t={t} />}
   {server && <p className="tm-published-note">{server.error && <span className="tm-published-server-error">{t.serverError[server.error]} · </span>}{when}</p>}
  </div>;
 }
@@ -259,8 +260,8 @@ function RollbackGroup({ history, github, branch, t, lang, onRollback }: { histo
 
 function GitDetails({ git, t, lang, onCheckServer, onRollback, onViewAll, visible }: { git: GitState; t: Dict; lang: Lang; onCheckServer: (mode: "auto" | "now") => Promise<void>; onRollback: (hash: string) => Promise<void>; onViewAll: () => void; visible: boolean }) {
  const published = git?.kind === "ok" ? git.published : undefined;
- // "View all" counts what the right panel lists: the unreleased commits and the ones still in the threads.
- const work = published?.threads, total = (published?.unreleased ? published.project?.commits ?? 0 : 0) + (work?.commits ?? 0);
+ // "View all" counts what the right panel lists.
+ const waiting = git?.kind === "ok" ? waitingWork(git, t) : [], total = waiting.reduce((n, w) => n + (w.count ?? 0), 0);
  const viewAll = <button type="button" className="tm-view-all" onClick={onViewAll}>{total > 3 ? t.viewAllCount(total) : t.viewAll}</button>;
  if (!git || git.kind !== "ok" || !published) {
   const message = !git ? t.gitLoading : git.kind === "not-git" ? t.notGit : git.kind === "no-env" ? t.noEnv : git.kind === "error" ? git.message : t.publishedUnavailable;
@@ -268,15 +269,12 @@ function GitDetails({ git, t, lang, onCheckServer, onRollback, onViewAll, visibl
  }
  const history = git.server?.history ?? [];
  return <div className="tm-published-git">
-  <div className="tm-published-group"><UnreleasedSummary published={published} t={t} /></div>
-  <div className="tm-published-group">
-   {published.unreleased ? <GitCommitList commits={published.commits} limit={3} t={t} published />
-    : work ? <><ThreadWorkSummary published={published} work={work} t={t} /><GitCommitList commits={work.list} limit={3} t={t} published /></>
-    : <><p className="tm-published-h">{t.recentCommits}</p><GitCommitList commits={published.commits} limit={3} t={t} published /></>}
-   {!(published.unreleased && work) && viewAll}
-  </div>
-  {published.unreleased && work && <div className="tm-published-group"><ThreadWorkSummary published={published} work={work} t={t} />{viewAll}</div>}
-  {git.shared && <SharedGroup name={published.ref} shared={git.shared} server={git.server} onCheck={onCheckServer} visible={visible} t={t} lang={lang} />}
+  {waiting.map((work, i) => <div key={i} className="tm-published-group"><WorkGroup work={work} limit={3} t={t} />{i === waiting.length - 1 && viewAll}</div>)}
+  {!waiting.length && <>
+   <div className="tm-published-group"><p className="tm-unreleased-done"><Icon name="Check" aria-hidden />{published.project?.pending !== undefined ? t.publishedDeployed : t.publishedSynced}</p></div>
+   <div className="tm-published-group"><p className="tm-published-h">{t.recentCommits}</p><GitCommitList commits={published.commits} limit={3} t={t} published />{viewAll}</div>
+  </>}
+  {git.shared && <SharedGroup name={published.ref} marks={!waiting.length} shared={git.shared} server={git.server} onCheck={onCheckServer} visible={visible} t={t} lang={lang} />}
   {history.length > 0 && <RollbackGroup history={history} github={git.shared?.github ?? null} branch={published.ref} t={t} lang={lang} onRollback={onRollback} />}
  </div>;
 }

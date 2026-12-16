@@ -2,7 +2,7 @@ import { defineRpcContract } from "@get-bb/plugin-sdk";
 import { z } from "zod";
 
 const counts = z.object({ added: z.number(), removed: z.number(), files: z.number() });
-const commit = z.object({ hash: z.string().regex(/^[a-f0-9]{4,64}$/), subject: z.string().max(240), added: z.number().optional(), removed: z.number().optional() });
+const commit = z.object({ hash: z.string().regex(/^[a-f0-9]{4,64}$/), subject: z.string().max(240), added: z.number().optional(), removed: z.number().optional(), branch: z.string().max(255).optional(), thread: z.string().max(240).optional() });
 export const deployEntry = z.object({ hash: z.string().regex(/^[a-f0-9]{40}([a-f0-9]{24})?$/), short: z.string().regex(/^[a-f0-9]{4,64}$/), subject: z.string().max(240).nullable(), since: z.number().nullable(), until: z.number().nullable() });
 const sharedCommit = z.object({ hash: z.string().regex(/^[a-f0-9]{40}([a-f0-9]{24})?$/), short: z.string().regex(/^[a-f0-9]{4,64}$/), subject: z.string().max(240), local: z.boolean().nullable(), server: z.boolean().nullable(), github: z.string().regex(/^https:\/\/github\.com\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/).nullable() });
 const published = z.object({ ref: z.string(), added: z.number().nullable(), removed: z.number().nullable(), commits: z.array(commit).max(200), unreleased: z.boolean(), project: z.object({ commits: z.number(), threads: z.number(), pending: z.number().optional() }).optional(), threads: z.object({ commits: z.number(), threads: z.number(), added: z.number(), removed: z.number(), list: z.array(commit).max(200) }).optional() });

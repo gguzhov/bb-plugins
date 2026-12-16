@@ -46,23 +46,9 @@ test("English executor names follow the same launch order as the shared Russian 
  assert.equal(displayAgentName(undefined, 3, "en"), undefined);
 });
 
-test("unreleased block: commit count and where the commits are", () => {
+test("unreleased block: commit count", () => {
  assert.deepEqual([71, 3, 12].map(DICT.ru.commitCount), ["71 коммит", "3 коммита", "12 коммитов"]);
  assert.deepEqual([1, 5].map(DICT.en.commitCount), ["1 commit", "5 commits"]);
- assert.equal(DICT.ru.unreleasedWhere(65, 6, 12), "в 6 тредах · на GitHub ждут выкладки: 12");
- assert.equal(DICT.ru.unreleasedWhere(5, 1, 0), "в 1 треде");
- assert.equal(DICT.ru.unreleasedWhere(5, 21), "в 21 треде");
- assert.equal(DICT.ru.unreleasedWhere(3, 0, 2), "на GitHub ждут выкладки: 2");
- assert.equal(DICT.ru.unreleasedWhere(12, 1, 12), "все на GitHub, ждут выкладки");
- assert.equal(DICT.ru.threadWorkWhere(3, "main"), "в 3 тредах · ещё не в main");
- assert.equal(DICT.en.threadWorkWhere(1, "main"), "in 1 thread · not in main yet");
- assert.equal(DICT.en.unreleasedWhere(65, 6, 12), "in 6 threads · on GitHub awaiting deploy: 12");
-});
-
-test("unreleased block: kinds of commits, the most frequent first", async () => {
- const { commitKinds } = await import("./i18n.ts");
- assert.deepEqual(commitKinds(["фича: a", "bug: b", "fix(ui): c", "без метки"], DICT.ru), [["Исправление", 2], ["Фича", 1], ["Изменение", 1]]);
- assert.deepEqual(commitKinds([], DICT.ru), []);
 });
 
 test("rollback task: full hash, subject and the date the commit ran on the server", async () => {
