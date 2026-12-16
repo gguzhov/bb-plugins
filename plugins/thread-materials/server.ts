@@ -4,7 +4,7 @@ import { extract, material, materialKey, mergeMaterials, type Material } from ".
 import { changeDisposition, projectDispositions, type Dispositions } from "./disposition";
 import { SERVER_TEXT, resolveLang, rollbackTask, type Lang } from "./i18n";
 import { executorDeleteAction, visibleExecutors, AGENT_EVENT_TYPES, applyActions, applyEvents, deriveSubagents, emptyLog, ticketsFromPlans, sortExecutors, threadState, resolveModel, type Action, type AgentLog, type Executor, type PlanTicket, type ThreadEvent } from "./agents";
-import { hostContract, gitChangesSchema } from "./host-contract";
+import { hostContract, gitChangesSchema, commitDetailsSchema, commitHash } from "./host-contract";
 import { loadProjectThreads, nameThreads, projectBranches } from "./git-stats";
 import { agentName, ordinals } from "./agent-names";
 import { readEventPage } from "./event-page";
@@ -20,6 +20,7 @@ export const rpcContract=defineRpcContract({
  thumbnail:{input:z.object({threadId:threadIdSchema,item:itemSchema}),output:z.object({dataUrl:z.string().nullable()})},
  disposition:{input:z.object({threadId:threadIdSchema,item:itemSchema,action:z.enum(["archive","delete","restore"])}),output:z.boolean()},
  git:{input:z.object({threadId:threadIdSchema}),output:gitOutput},
+ commit:{input:z.object({threadId:threadIdSchema,hash:commitHash}),output:commitDetailsSchema},
  checkServer:{input:z.object({threadId:threadIdSchema,mode:z.enum(["auto","now"])}),output:z.object({ran:z.boolean()})},
  /** Sends the thread's agent a rollback task for an earlier server commit from the deploy journal. The plugin itself never touches the server. */
  rollback:{input:z.object({threadId:threadIdSchema,hash:z.string().regex(/^[a-f0-9]{40}([a-f0-9]{24})?$/),lang:z.enum(["en","ru"])}),output:z.object({sent:z.boolean()})},
@@ -270,6 +271,11 @@ export default function plugin(bb:BbPluginApi){
    bb.realtime.publish("changed",{threadId});return true;
   },
   git:({threadId})=>gitFor(threadId),
+  commit:async({threadId,hash})=>{
+   const thread=await bb.sdk.threads.get({threadId});
+   const env=thread.environmentId?await bb.sdk.environments.get({environmentId:thread.environmentId}):null;
+   return env?.path&&env.hostId?host.call("commit",{path:env.path,hash},{hostId:env.hostId,timeoutMs:15000}):null;
+  },
   checkServer:async({threadId,mode})=>{
    const thread=await bb.sdk.threads.get({threadId});
    return {ran:!!thread.environmentId&&await checkServer(thread.environmentId,mode)};

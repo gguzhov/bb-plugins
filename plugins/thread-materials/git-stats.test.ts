@@ -228,7 +228,7 @@ test("a shallow clone still shows the published tip and zero counts", async () =
  assert.deepEqual([r.published?.added, r.published?.removed], [0, 0]);
 });
 
-import { loadProjectThreads, nameThreads, projectBranches } from "./git-stats.ts";
+import { loadProjectThreads, nameThreads, projectBranches, type ThreadRow } from "./git-stats.ts";
 
 /** Base repo plus two thread worktrees on bb/one and bb/two, as bb lays them out. */
 function project() {
@@ -407,8 +407,8 @@ test("a commit is named after the thread it was made in, not the one it was merg
  const { w, one, two } = project();
  sh(w, "update-ref", "refs/bb/deployed", "origin/main");
  sh(one, "merge", "-q", "--no-edit", "bb/two");
- const threads = [
-  { id: "r", environmentBranchName: "bb/two", title: "Ревью", createdAt: 3 },
+ const threads: ThreadRow[] = [
+  { id: "r", parentThreadId: "t2", environmentBranchName: "bb/two", title: "Ревью", createdAt: 1 },
   { id: "t2", environmentBranchName: "bb/two", title: "Второй", createdAt: 2 },
   { id: "t1", environmentBranchName: "bb/one", title: null, titleFallback: "Первый", createdAt: 1 },
  ];
@@ -423,6 +423,9 @@ test("a commit is named after the thread it was made in, not the one it was merg
  sh(two, "reflog", "expire", "--expire=now", "refs/heads/bb/two");
  sh(two, "commit", "-q", "--allow-empty", "-m", "пусто");
  assert.deepEqual((await read())?.filter(([s]) => s !== "пусто"), expected);
+ // Made in a child thread: no name.
+ threads[1]!.parentThreadId = "t1"; threads[0]!.parentThreadId = "t1";
+ assert.deepEqual((await read())?.filter(([s]) => s !== "пусто"), [["bug: Второй тред", undefined], ["ui: Второй тред ещё", undefined], ["фича: Первый тред", "Первый"]]);
 });
 
 test("no deploy mark: counts against the base branch as before", async () => {

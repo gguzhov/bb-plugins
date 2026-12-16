@@ -7,8 +7,8 @@ import { join } from "node:path";
 import type { ServerInfo, SharedCommit } from "./deploy-check.ts";
 
 // added/removed: lines of this commit; set for the project's unreleased commits, whose sums are the block's counts.
-// branch: the thread branch the commit was made in; thread: that thread's title, added by the plugin server.
-export type GitCommit = { hash: string; subject: string; added?: number; removed?: number; branch?: string; thread?: string };
+// branch: the thread branch the commit was made in; thread: the title of that thread when it is a top-level one, added by the plugin server. at: author time in seconds.
+export type GitCommit = { hash: string; subject: string; added?: number; removed?: number; branch?: string; thread?: string; at?: number };
 // ref: the base branch on GitHub; counts and commits are what the thread has on top of it (or, when nothing, the latest published commits).
 // project: set when the counts cover every live thread branch of the bb project, not only this thread.
 // threads: with a deploy mark, commits of the live thread branches that the base branch does not have yet; they are not part of the counts above.
@@ -167,13 +167,13 @@ export async function loadProjectThreads(list: (offset: number, limit: number) =
  }
 }
 
-/** Gives each unreleased commit the title of the thread it was made in. Threads that share a branch (reviewers in their lead's copy) leave it to the first one. */
+/** Gives each unreleased commit the title of the top-level thread it was made in; a commit made in a child thread gets none. */
 export function nameThreads(git: GitChanges, threads: readonly ThreadRow[]): GitChanges {
  if (git.kind !== "ok" || !git.published) return git;
  const titles = new Map<string, string>();
  for (const t of [...threads].sort((a, b) => (a.createdAt ?? 0) - (b.createdAt ?? 0))) {
   const title = t.title || t.titleFallback;
-  if (t.environmentBranchName && title && !titles.has(t.environmentBranchName)) titles.set(t.environmentBranchName, title.slice(0, 240));
+  if (!t.parentThreadId && t.environmentBranchName && title && !titles.has(t.environmentBranchName)) titles.set(t.environmentBranchName, title.slice(0, 240));
  }
  const named = (list: GitCommit[]) => list.map(c => c.branch && titles.has(c.branch) ? { ...c, thread: titles.get(c.branch)! } : c);
  const { commits, threads: work } = git.published;
@@ -322,7 +322,7 @@ async function projectUnreleased(root: string, baseRef: string, branches: readon
   candidates.forEach((c, i) => { const g = find(i), holder = !branchOf.has(g) && holders.find(h => h.own.includes(c.hash)); if (holder) branchOf.set(g, holder.name); });
   return {
    added: kept.reduce((s, k) => s + k.commit.added, 0), removed: kept.reduce((s, k) => s + k.commit.removed, 0),
-   count: kept.length, threads: roots.size, pending: pendingGroups.size, deployed: !!deployed, commits: kept.slice(0, UNRELEASED_LIMIT).map(({ commit: c, group }) => ({ hash: c.short, subject: c.subject.slice(0, 240), added: c.added, removed: c.removed, ...(branchOf.has(group) ? { branch: branchOf.get(group)! } : {}) })),
+   count: kept.length, threads: roots.size, pending: pendingGroups.size, deployed: !!deployed, commits: kept.slice(0, UNRELEASED_LIMIT).map(({ commit: c, group }) => ({ hash: c.short, subject: c.subject.slice(0, 240), added: c.added, removed: c.removed, at: Number(c.at) || 0, ...(branchOf.has(group) ? { branch: branchOf.get(group)! } : {}) })),
   };
  })();
  if (projectCache.size >= 20) projectCache.delete(projectCache.keys().next().value!);

@@ -7,12 +7,13 @@ import type { rpcContract } from "./server";
 import type { Material } from "./model";
 import { explainError } from "./agent-error";
 import { acceptanceLines, metaParts, resolveModel, stateLabel, summaryPreview, ticketCodes, type Executor, type PlanTicket } from "./agents";
+import {CommitView} from "./CommitView";
 import "./style.css";
 import {MaterialIcon} from "./MaterialIcon";
 import {cardChrome} from "./card-chrome";
 import {MaterialDialog} from "./MaterialDialog";
 import {dict, displayAgentName, resolveLang, type Dict, type Lang} from "./i18n";
-import {ChatWidget, GitCommitList, UnreleasedList, type GitState} from "./widget";
+import {ChatWidget, GitCommits, type GitState} from "./widget";
 import {isSectionId, type SectionId} from "./widget-state";
 type Snapshot={materials:Material[];archived:Material[];executors:Executor[];leaderModel:string|null;executorsPartial:boolean;hasMore:boolean;childrenTruncated:boolean;hostId:string|null;notice:string;tickets:PlanTicket[]};
 /** Interface language from the plugin's `language` setting; auto follows the page, then the browser. */
@@ -103,12 +104,21 @@ function GitLine({git,t}:{git:GitState;t:Dict}){
  return <ul ref={self} className="tm-ul"><InfoListRow leading={<Icon name="GitBranch" aria-hidden/>} name={git.branch} title={hint+" · "+t.openChanges} trailing={clean?<span className="tm-git-muted">{t.noChanges}</span>:<span className="tm-git-stats"><span className="tm-git-add">{ge}+{git.added}</span><span className="tm-git-del">{ge}−{git.removed}</span><span className="tm-git-muted">{ge}{t.files(git.files)}</span></span>} onSelect={()=>openChanges(self.current)}/></ul>;
 }
 const tab={id:"materials",context:{kind:"thread" as const},availability:"fixed" as const,experimental_target:{validate:isSectionId}};
+type CommitTarget={hash:string;thread?:string};
+const isCommitTarget=(v:unknown):v is CommitTarget=>{const x=v as Partial<CommitTarget>|null;return !!x&&typeof x==="object"&&typeof x.hash==="string"&&/^[0-9a-f]{4,64}$/.test(x.hash)&&(x.thread===undefined||typeof x.thread==="string");};
+const commitTab={id:"commit",context:{kind:"thread" as const},availability:"fixed" as const,experimental_target:{validate:isCommitTarget}};
 const previewTab={id:"file-preview",context:{kind:"thread" as const},availability:"fixed" as const,experimental_target:{validate:isPreviewPayload}};
 function PreviewBody({path,content,url}:{path:string;content:string;url:string}){
  const ext=path.split(".").pop()?.toLowerCase()||"";
  if(ext==="md"||ext==="markdown")return <div className="tm-preview-doc"><Markdown content={content}/></div>;
  if(ext==="html"||ext==="htm")return <iframe className="tm-preview-frame" title={path} src={url} sandbox="allow-same-origin"/>;
  return <pre className="tm-preview-raw">{content}</pre>;
+}
+function CommitTab({threadId}:ExperimentalThreadTabProps){
+ const state=experimental_useFixedTabTarget<CommitTarget>(commitTab);const {lang,t}=useLang(),rpc=useRpc<typeof rpcContract>();
+ const target=state?.target;
+ const load=useCallback((hash:string)=>rpc.call("commit",{threadId,hash}),[rpc,threadId]);
+ return <div className="tm-info" lang={lang} data-bb-plugin="thread-materials" data-bb-plugin-root="thread-materials">{target&&<CommitView key={target.hash} hash={target.hash} thread={target.thread} load={load} lang={lang} t={t}/>}</div>;
 }
 function FilePreviewTab(){
  const state=experimental_useFixedTabTarget<PreviewPayload>(previewTab);const {t}=useLang();
@@ -153,6 +163,7 @@ function Materials({threadId,environment,widget=false,archiveOnly=false}:Experim
  const [data,setData]=useState<Snapshot|null>(()=>(snapMemo.get(threadId+":1")?.data as Snapshot|undefined)??null),[error,setError]=useState(""),[pages,setPages]=useState(1),[busy,setBusy]=useState(false);
  const [removing,setRemoving]=useState<Material|null>(null),[actionBusy,setActionBusy]=useState(false),[actionError,setActionError]=useState("");
 
+ const openCommit=(c:{hash:string;thread?:string})=>{panel.openTab({tab:commitTab,target:{hash:c.hash,...(c.thread?{thread:c.thread}:{})}});};
  const openArchive=()=>{panel.openTab({tab:{id:"archive",context:{kind:"thread"},availability:"action"},title:t.archive});};
  const deletedExecutors=useRef(new Set<string>());
  const generation=useRef(0),inflight=useRef(false),stale=useRef(false);
@@ -203,9 +214,8 @@ function Materials({threadId,environment,widget=false,archiveOnly=false}:Experim
  {!widget&&errorBox}
  {native&&<>
  <div data-tm-section="git">
-  <UnreleasedList git={git} t={t}/>
   <GitLine git={git} t={t}/>
-  {git?.kind==="ok"&&<GitCommitList commits={git.recentCommits} t={t}/>}
+  <GitCommits git={git} onOpen={openCommit} t={t}/>
  </div>
  <div data-tm-section="result">{panelList("result")}</div>
  <div data-tm-section="agents"><PanelExecutors data={data} lang={lang} t={t}/></div>
@@ -214,7 +224,7 @@ function Materials({threadId,environment,widget=false,archiveOnly=false}:Experim
  {widget&&<ChatWidget threadId={threadId} data={data} git={git} lang={lang} t={t} visible={visibleNow} error={errorBox}
   onRollback={async hash=>{await rpc.call("rollback",{threadId,hash,lang});}}
   onCheckServer={async mode=>{const r=await rpc.call("checkServer",{threadId,mode});if(r.ran){gitMemo.delete(threadId);await reloadGit();}}}
-  openAll={section=>{panel.openTab({tab,target:section});}} openThread={id=>navigate.toThread(id)} showInChat={showInChat}
+  onOpenCommit={openCommit} openAll={section=>{panel.openTab({tab,target:section});}} openThread={id=>navigate.toThread(id)} showInChat={showInChat}
   onDeleteExecutor={async id=>{await rpc.call("deleteExecutor",{threadId,id});deletedExecutors.current.add(id);for(const key of snapMemo.keys())if(key.startsWith(threadId+":"))snapMemo.delete(key);setData(prev=>prev?{...prev,executors:prev.executors.filter(x=>x.id!==id)}:prev);await load();}}
   openMaterial={openMaterial} onRemove={item=>{setActionError("");setRemoving(item);}} renderLink={item=><MaterialLink item={item} threadId={threadId} hostId={data?.hostId??null} t={t}/>}/>}
  {archiveOnly&&<section className="tm-archive"><h2>{t.archive}</h2>{archivedRows(data?.archived??[])}</section>}
@@ -238,6 +248,7 @@ export default definePluginApp(app=>{
  app.slots.experimental_tab({id:"archive",context:{kind:"thread"},availability:"action",title:boot.archive,icon:"Files",layout:"flush",component:props=><Materials {...props} archiveOnly/>});
  app.slots.experimental_tab({...tab,title:"Chat widget",icon:"MessageSquare",layout:"flush",component:Materials});
  app.slots.experimental_tab({...previewTab,title:boot.previewTab,icon:"FileText",layout:"flush",component:FilePreviewTab,useVisible:()=>experimental_useFixedTabTarget(previewTab)!==null});
+ app.slots.experimental_tab({...commitTab,title:boot.commitTab,icon:"GitCommitHorizontal",layout:"flush",component:CommitTab,useVisible:()=>experimental_useFixedTabTarget(commitTab)!==null});
  app.slots.fileOpener({id:"sidecar-preview",title:boot.previewTab,extensions:["json","jsonc"],component:SidecarFile});
  app.slots.experimental_tab({id:"agent-work",context:{kind:"thread"},availability:"action",title:boot.agentWork,icon:"Workflow",layout:"flush",component:AgentWork});
  app.slots.experimental_threadContextCardRow({id:"materials-widget",group:"zz_materials",order:0,component:props=><Materials {...props} widget/>});
