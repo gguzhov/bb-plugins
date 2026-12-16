@@ -249,7 +249,7 @@ export default definePluginApp(app=>{
  app.slots.experimental_tab({id:"archive",context:{kind:"thread"},availability:"action",title:boot.archive,icon:"Files",layout:"flush",component:props=><Materials {...props} archiveOnly/>});
  app.slots.experimental_tab({...tab,title:"Chat widget",icon:"MessageSquare",layout:"flush",component:Materials});
  app.slots.experimental_tab({...previewTab,title:boot.previewTab,icon:"FileText",layout:"flush",component:FilePreviewTab,useVisible:()=>experimental_useFixedTabTarget(previewTab)!==null});
- app.slots.experimental_tab({...commitTab,title:boot.commitTab,icon:"GitCommitHorizontal",layout:"flush",component:CommitTab,run:({experimental_panel:panel})=>{panel.openTab({tab,target:"git"});}});
+ app.slots.experimental_tab({...commitTab,title:boot.commitTab,icon:"GitBranch",layout:"flush",component:CommitTab,run:({experimental_panel:panel})=>{panel.openTab({tab,target:"git"});}});
  app.slots.fileOpener({id:"sidecar-preview",title:boot.previewTab,extensions:["json","jsonc"],component:SidecarFile});
  app.slots.experimental_tab({id:"agent-work",context:{kind:"thread"},availability:"action",title:boot.agentWork,icon:"Workflow",layout:"flush",component:AgentWork});
  app.slots.experimental_threadContextCardRow({id:"materials-widget",group:"zz_materials",order:0,component:props=><Materials {...props} widget/>});

@@ -213,7 +213,7 @@ p.tm-pop-muted{margin-top:4px}
 .tm-commit-path{min-width:0;font:500 12px/18px var(--font-mono,ui-monospace,monospace);overflow-wrap:anywhere}
 .tm-commit-file>.tm-empty{padding:6px 10px}
 @media(pointer:coarse),(max-width:430px){.tm-commit-file>summary{min-height:44px}}
-.tm-unreleased-all{margin-bottom:12px;padding-bottom:4px;border-bottom:1px solid var(--border)}
+.tm-unreleased-all{margin:8px 0 12px;padding-bottom:4px;border-bottom:1px solid var(--border)}
 .tm-published-group+.tm-published-group{margin-top:8px;padding-top:8px;border-top:1px solid var(--border)}
 .tm-published-h{margin:0 0 2px;font-size:11px;line-height:16px;font-weight:500;color:var(--muted-foreground)}
 .tm-published-server-head{display:flex;align-items:center;justify-content:space-between;gap:8px;min-width:0;min-height:28px}
