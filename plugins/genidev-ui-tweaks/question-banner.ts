@@ -13,21 +13,18 @@ export const QUESTION_TOGGLE = "button[aria-expanded][aria-controls]";
 export const QUESTION_PART = "data-genidev-question-part";
 const DECK_UI = "data-lg-dock-ui";
 const DECK_CHANGE = "liquid-glass:composer-dock-change";
+const OPEN_TITLE = "Вопрос ждёт ответа";
 
 type QuestionRow = {
   header: Element;
   button: HTMLButtonElement;
   label: Element;
   caption: HTMLSpanElement;
-  repeatedPrompt: Element | null;
   attribution: Element | null;
   labelledBy: string | null;
   deckItem: Element | null;
   ownsDeckMark: boolean;
   actions: QuestionActions | null;
-  clicked: boolean;
-  collapsing: boolean;
-  rememberClick: (event: Event) => void;
 };
 
 function stackItem(banner: Element, stack: Element): Element | null {
@@ -59,19 +56,11 @@ function prepareRow(
   const ownsDeckMark = deckItem !== null && !deckItem.hasAttribute(DECK_UI);
   deckItem?.classList.add("genidev-question-stack-item");
   if (ownsDeckMark) deckItem.setAttribute(DECK_UI, "");
-  const row: QuestionRow = {
-    header, button, label, caption, repeatedPrompt: null, attribution: null, labelledBy, deckItem, ownsDeckMark, actions: null, clicked: false, collapsing: false,
-    rememberClick: (event) => {
-      if (!row.collapsing && (event.target as Element | null)?.closest(QUESTION_TOGGLE)) row.clicked = true;
-    },
-  };
-  header.addEventListener("click", row.rememberClick, true);
-  return row;
+  return { header, button, label, caption, attribution: null, labelledBy, deckItem, ownsDeckMark, actions: null };
 }
 
 function restoreRow(banner: Element, row: QuestionRow): void {
   restoreQuestionActions(row.actions);
-  row.header.removeEventListener("click", row.rememberClick, true);
   if (row.button.getAttribute("aria-labelledby") === row.caption.id) {
     if (row.labelledBy === null) row.button.removeAttribute("aria-labelledby");
     else row.button.setAttribute("aria-labelledby", row.labelledBy);
@@ -79,7 +68,6 @@ function restoreRow(banner: Element, row: QuestionRow): void {
   row.header.removeAttribute(QUESTION_PART);
   row.button.classList.remove("genidev-question-toggle");
   row.label.removeAttribute(QUESTION_PART);
-  row.repeatedPrompt?.classList.remove("genidev-question-repeat");
   row.attribution?.classList.remove("genidev-question-attribution");
   row.caption.remove();
   row.deckItem?.classList.remove("genidev-question-stack-item");
@@ -112,7 +100,6 @@ export function installQuestionBanners(
       if (!header || !button || !label || !prompt) continue;
       current.add(banner);
       let row = rows.get(banner);
-      const clicked = row?.clicked ?? false;
       if (row && (row.button !== button || row.label !== label || !button.contains(row.caption))) {
         restoreRow(banner, row);
         updateDeck ||= row.ownsDeckMark;
@@ -121,22 +108,14 @@ export function installQuestionBanners(
       }
       if (!row) {
         row = prepareRow(banner, stack, header, button, label);
-        row.clicked = clicked;
         rows.set(banner, row);
         updateDeck ||= row.ownsDeckMark;
       }
-      if (row.caption.textContent !== prompt) {
-        row.caption.textContent = prompt;
-        row.caption.title = prompt;
-      }
-      // BB may also render the legend's text as a plain div. Keep the
-      // semantic legend for the fieldset and show the prompt in the header.
-      const preview = legend?.nextElementSibling;
-      const repeatedPrompt = preview?.matches("div") && preview.childElementCount === 0 && preview.textContent?.trim() === prompt ? preview : null;
-      if (row.repeatedPrompt !== repeatedPrompt) {
-        row.repeatedPrompt?.classList.remove("genidev-question-repeat");
-        repeatedPrompt?.classList.add("genidev-question-repeat");
-        row.repeatedPrompt = repeatedPrompt;
+      // The open form already shows the full question, so the header only names the card.
+      const title = button.getAttribute("aria-expanded") === "true" ? OPEN_TITLE : prompt;
+      if (row.caption.textContent !== title) {
+        row.caption.textContent = title;
+        row.caption.title = title;
       }
       const attribution = kind === "codex" ? banner.querySelector(":scope > div[id] > div > p:first-child") : null;
       if (row.attribution !== attribution) {
@@ -154,13 +133,6 @@ export function installQuestionBanners(
       } else if (row.actions) {
         restoreQuestionActions(row.actions);
         row.actions = null;
-      }
-      // When one of several requests settles, BB can open the next by default.
-      // Respect any disclosure the user has already touched.
-      if (!row.clicked && button.getAttribute("aria-expanded") === "true") {
-        row.collapsing = true;
-        button.click();
-        row.collapsing = false;
       }
     }
     for (const [banner, row] of rows) {

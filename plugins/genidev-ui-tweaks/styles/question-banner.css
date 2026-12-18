@@ -1,64 +1,106 @@
+/* The question card repeats the open Working Thread card (task-queue, .tqueue-card). */
 .genidev-question-banner {
   align-self: stretch;
   justify-self: stretch;
   width: 100%;
   min-width: 0;
-  border-radius: 12px;
   box-sizing: border-box;
   margin-bottom: 0;
+  color: var(--foreground);
+  font-size: 12px;
+  line-height: 1.45;
 }
 
+/* Themes style BB's banners and rounded classes, some of them with !important. */
+section.genidev-question-banner[data-testid] {
+  border: 1px solid var(--border) !important;
+  border-radius: 10px !important;
+  background-color: var(--card, var(--background)) !important;
+  box-shadow: none !important;
+}
+
+/* Header: one line, the whole of it toggles the form */
 .genidev-question-banner > [data-genidev-question-part="header"] {
   gap: 0;
+  min-height: 36px;
   padding: 0;
   border-bottom: 0;
+  background-color: color-mix(in oklch, var(--background) 70%, transparent);
+  transition: background-color 150ms ease;
+}
+
+.genidev-question-banner > [data-genidev-question-part="header"]:hover {
+  background-color: color-mix(in oklch, var(--background) 82%, transparent);
 }
 
 [data-genidev-question-part="header"] > button {
-  min-height: 44px;
+  min-height: 36px;
   cursor: pointer;
 }
 
-[data-genidev-question-part="header"] > button:focus-visible {
-  outline: 2px solid var(--ring);
-  outline-offset: -2px;
+[data-genidev-question-part="header"] > .genidev-question-toggle {
+  padding: 6px 0 6px 12px;
 }
 
-[data-genidev-question-part="header"] > .genidev-question-toggle {
-  min-height: 52px;
-  padding-block: 10px;
-  padding-inline: 14px 0;
+.genidev-question-toggle > span {
+  align-items: center;
+}
+
+.genidev-question-toggle > span > span > span[aria-hidden] {
+  box-shadow: none;
+}
+
+/* Same direction as the tracker's chevron: up when closed, down when open */
+[data-genidev-question-part="header"] > button + button svg {
+  rotate: 180deg;
+}
+
+[data-genidev-question-part="header"] > button[aria-expanded="true"] + button svg {
+  rotate: 0deg;
 }
 
 [data-genidev-question-part="header"] > button + button {
-  flex: 0 0 44px;
-  min-width: 44px;
+  flex: 0 0 38px;
+  width: 38px;
+  background: none;
+}
+
+[data-genidev-question-part="header"] > button:focus-visible,
+.genidev-question-form fieldset button[aria-pressed]:focus-visible,
+.genidev-question-actions button:focus-visible {
+  outline: 1px solid color-mix(in oklch, var(--foreground) 40%, transparent);
+  outline-offset: -1px;
 }
 
 [data-genidev-question-part="original-label"],
-.genidev-question-repeat,
 .genidev-question-attribution {
   display: none;
 }
 
 .genidev-question-prompt {
   min-width: 0;
-  overflow-wrap: anywhere;
-  white-space: normal;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   color: var(--foreground);
-  font-size: 14px;
-  font-weight: 400;
-  line-height: 1.4;
+  font-size: 12px;
+  font-weight: 500;
   text-align: start;
 }
 
+/* Body: capped at 45% of the window, scrolls inside, the buttons stay in view */
 .genidev-question-banner > :has(.genidev-question-form) {
-  padding: 4px 14px 14px;
+  max-height: 45vh;
+  padding: 12px 14px 0;
+  border-top: 1px solid var(--border);
+  background-color: var(--popover, var(--background));
 }
 
-.genidev-question-form :is(textarea, fieldset button[aria-pressed]) {
-  font-size: 14px;
-  line-height: 1.4;
+.genidev-question-banner .genidev-question-form {
+  margin: 0;
+  padding: 0;
+  font-size: 12px;
+  line-height: 1.45;
 }
 
 .genidev-question-form > div,
@@ -69,16 +111,16 @@
 
 .genidev-question-form fieldset button[aria-pressed] {
   width: 100%;
-  min-height: 52px;
+  min-height: 28px;
   box-sizing: border-box;
   align-items: center;
-  gap: 12px;
-  margin-block-end: 6px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  padding: 10px 12px;
-  color: var(--foreground);
+  gap: 8px;
+  border-radius: 6px !important;
+  padding: 4px 6px !important;
+  color: var(--foreground) !important;
+  font-size: 12px;
   font-weight: 400;
+  line-height: 1.45;
   text-align: start;
   overflow-wrap: anywhere;
 }
@@ -102,68 +144,105 @@
   content: attr(data-genidev-question-separator) " ";
 }
 
-.genidev-question-form fieldset button[aria-pressed]:hover:not(:disabled) {
-  border-color: var(--muted-foreground);
-}
-
-.genidev-question-form fieldset button[aria-pressed="true"] {
-  border-color: var(--primary);
-  background: color-mix(in srgb, var(--primary) 9%, var(--surface-recessed, var(--background)));
-}
-
-.genidev-question-form fieldset button[aria-pressed]:focus-visible,
-.genidev-question-actions button:focus-visible {
-  outline: 2px solid var(--ring);
-  outline-offset: -2px;
+.genidev-question-form fieldset button[aria-pressed="false"]:hover:not(:disabled) {
+  background-color: color-mix(in oklch, var(--muted) 70%, var(--foreground) 6%);
 }
 
 .genidev-question-form .genidev-question-actions {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  width: 100%;
-  align-items: stretch;
-  gap: 8px;
-  margin-block-start: 10px;
-}
-
-.genidev-question-form .genidev-question-actions:has(.genidev-question-back) {
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-}
-
-.genidev-question-actions > div {
-  display: contents;
+  position: sticky;
+  bottom: 0;
+  flex-wrap: wrap;
+  margin-block-start: 4px;
+  padding-block: 8px 12px;
+  background-color: var(--popover, var(--background));
 }
 
 .genidev-question-actions :is(.genidev-question-cancel, .genidev-question-back, .genidev-question-forward) {
-  width: 100%;
-  min-width: 0;
-  height: auto;
-  min-height: 48px;
-  box-sizing: border-box;
-  align-self: stretch;
-  align-items: center;
-  justify-content: center;
-  border: 1px solid transparent;
-  border-radius: 8px;
-  padding: 8px;
-  text-align: center;
-  white-space: normal;
-  overflow-wrap: anywhere;
-  font-size: 14px;
+  height: 28px !important;
+  border-radius: 6px !important;
+  padding-inline: 10px !important;
+  font-size: 12px !important;
   font-weight: 500;
-  line-height: 1.25;
 }
 
-.genidev-question-actions :is(.genidev-question-cancel, .genidev-question-back) {
-  border-color: var(--border);
+/* Both secondary buttons look the same; themes paint BB's outline button with !important. */
+.genidev-question-banner .genidev-question-form .genidev-question-actions :is(.genidev-question-cancel, .genidev-question-back)[type="button"] {
+  border: 1px solid var(--border) !important;
+  background-color: transparent !important;
 }
 
 .genidev-question-action-error {
-  grid-column: 1 / -1;
+  flex: 1 0 100%;
   margin: 0;
   color: var(--destructive-text, var(--foreground));
-  font-size: 13px;
-  line-height: 1.4;
+}
+
+/* The open tracker gives its height to the question until it is answered. */
+.grid:has(.genidev-question-toggle[aria-expanded="true"]) .tqueue-body {
+  max-height: 18vh;
+}
+
+/* BB hides the prompt box while a question waits. Its [hidden] rule is an
+   important one inside the base layer, so only the same layer can override it. */
+@layer base {
+  [data-promptbox-shell]:has(> .grid .genidev-question-stack-item) [data-follow-up-composer][hidden] {
+    display: block !important;
+  }
+}
+
+@media (max-width: 767px), (pointer: coarse) {
+  [data-genidev-question-part="header"] > button,
+  .genidev-question-form fieldset button[aria-pressed] {
+    min-height: 44px;
+  }
+
+  [data-genidev-question-part="header"] > button + button {
+    flex-basis: 44px;
+    width: 44px;
+  }
+
+  .genidev-question-form [data-question-tabs] > div {
+    height: 44px;
+  }
+
+  .genidev-question-form textarea + div button {
+    min-width: 44px;
+    min-height: 44px;
+  }
+
+  .genidev-question-form fieldset button[aria-pressed],
+  .genidev-question-form textarea,
+  .genidev-question-form legend + [data-markdown-preview] {
+    font-size: 14px;
+  }
+
+  .genidev-question-form .genidev-question-actions {
+    display: grid;
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(max-content, 1fr);
+    gap: 8px;
+  }
+
+  .genidev-question-actions > div {
+    display: contents;
+  }
+
+  .genidev-question-actions :is(.genidev-question-cancel, .genidev-question-back, .genidev-question-forward) {
+    width: 100%;
+    height: 44px !important;
+    font-size: 14px !important;
+  }
+
+  .genidev-question-action-error {
+    grid-column: 1 / -1;
+    grid-row: 2;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .genidev-question-banner > [data-genidev-question-part="header"] {
+    transition: none;
+  }
 }
 
 /* Liquid Glass can keep the grid and an excluded item's earlier marks hidden. */

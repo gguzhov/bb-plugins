@@ -4,6 +4,7 @@ import { JSDOM } from "jsdom";
 import { installQuestionBanners } from "../question-banner.ts";
 
 const prompt = "Какой вариант макета использовать?";
+const openTitle = "Вопрос ждёт ответа";
 const flush = () => new Promise((resolve) => setImmediate(resolve));
 
 function fixture(t) {
@@ -84,29 +85,28 @@ function fixture(t) {
 }
 
 for (const variant of ["provider", "plugin", "codex"]) {
-  test(`${variant}: свёрнутый вопрос открывается обеими нативными кнопками и исчезает после ответа`, async (t) => {
+  test(`${variant}: вопрос сразу раскрыт, сворачивается обеими нативными кнопками и исчезает после ответа`, async (t) => {
     const { document, mount } = fixture(t);
     const row = mount("one", { variant });
     const dispose = installQuestionBanners(document);
     t.after(dispose);
 
-    assert.equal(row.body.hidden, true);
+    assert.equal(row.body.hidden, false);
     const caption = row.main.querySelector(".genidev-question-prompt");
-    assert.equal(caption.textContent, prompt);
+    assert.equal(caption.textContent, openTitle);
     assert.equal(row.main.getAttribute("aria-labelledby"), caption.id);
-    assert.ok(row.expandedPrompt.classList.contains("genidev-question-repeat"));
+    assert.equal(row.expandedPrompt.textContent, prompt);
     assert.equal(row.legend.textContent, prompt);
     assert.equal(row.wrap.hasAttribute("data-lg-dock-ui"), true);
 
     caption.click();
     await flush();
-    assert.equal(row.body.hidden, false);
-    row.chevron.click();
-    await flush();
     assert.equal(row.body.hidden, true);
+    assert.equal(caption.textContent, prompt);
     row.chevron.click();
     await flush();
     assert.equal(row.body.hidden, false);
+    assert.equal(caption.textContent, openTitle);
 
     assert.equal(row.submit.textContent, "Ответить");
     assert.ok(row.submit.disabled);
@@ -133,8 +133,6 @@ for (const variant of ["provider", "plugin", "codex"]) {
       row.wrap.remove();
     });
     t.after(dispose);
-    row.main.click();
-    assert.equal(row.body.querySelector(".genidev-question-cancel-note"), null);
     assert.equal(row.cancel.textContent, "Новый вопрос");
     row.cancel.click();
     await flush();
@@ -151,10 +149,8 @@ test("Codex получает отдельную строку в колоде д�
   t.after(dispose);
   assert.ok(row.banner.classList.contains("genidev-question-banner"));
   assert.ok(row.wrap.hasAttribute("data-lg-dock-ui"));
-  assert.equal(row.main.querySelector(".genidev-question-prompt").textContent, prompt);
-  assert.equal(row.main.getAttribute("aria-expanded"), "false");
+  assert.equal(row.main.querySelector(".genidev-question-prompt").textContent, openTitle);
 
-  row.main.click();
   row.banner.firstElementChild.className = "react-header-expanded";
   row.main.querySelector('span[title]').className = "react-label-expanded";
   row.body.querySelector("fieldset").append(row.form);
@@ -194,7 +190,6 @@ test("двойное нажатие не отправляет два запро�
   const request = new Promise((_, fail) => { reject = fail; });
   const dispose = installQuestionBanners(document, () => { requests++; return request; });
   t.after(dispose);
-  row.main.click();
   row.cancel.click();
   row.cancel.click();
   await flush();
@@ -208,35 +203,30 @@ test("двойное нажатие не отправляет два запро�
   assert.equal(row.cancel.hasAttribute("aria-busy"), false);
 });
 
-test("активный текст обновляется, а следующий необработанный вопрос остаётся свёрнут", async (t) => {
+test("свёрнутая строка показывает текущий вопрос, а следующий раскрывается сам", async (t) => {
   const { document, mount } = fixture(t);
   const dispose = installQuestionBanners(document);
   t.after(dispose);
   const first = mount("one");
   const next = mount("two", { expanded: false, question: "Другой вопрос?" });
   await flush();
+  assert.equal(next.main.querySelector(".genidev-question-prompt").textContent, "Другой вопрос?");
 
   first.main.click();
   first.legend.firstChild.data = "Следующий пункт первого вопроса?";
-  first.expandedPrompt.firstChild.data = "Следующий пункт первого вопроса?";
   await flush();
-  assert.equal(first.body.hidden, false);
   assert.equal(first.main.querySelector(".genidev-question-prompt").textContent, "Следующий пункт первого вопроса?");
-  assert.ok(first.expandedPrompt.classList.contains("genidev-question-repeat"));
 
   first.choice.click();
   first.submit.click();
   next.show(true);
   await flush();
-  assert.equal(next.body.hidden, true);
-  assert.equal(next.main.querySelector(".genidev-question-prompt").textContent, "Другой вопрос?");
-  next.main.click();
-  next.legend.textContent = "Уточнение?";
-  next.main.querySelector(".genidev-question-prompt").remove();
-  await flush();
   assert.equal(next.body.hidden, false);
-  assert.equal(next.main.querySelector(".genidev-question-prompt").textContent, "Уточнение?");
-  assert.equal(next.expandedPrompt.classList.contains("genidev-question-repeat"), false);
+  assert.equal(next.main.querySelector(".genidev-question-prompt").textContent, openTitle);
+  next.main.querySelector(".genidev-question-prompt").remove();
+  next.main.click();
+  await flush();
+  assert.equal(next.main.querySelector(".genidev-question-prompt").textContent, "Другой вопрос?");
 });
 
 test("Далее и Назад сохраняются при переключении вопросов", async (t) => {
@@ -288,13 +278,10 @@ test("несвязанные формы остаются штатными, а в
     assert.equal(row.wrap.hasAttribute("data-lg-dock-ui"), false);
     assert.equal(row.cancel.textContent, "Cancel");
   }
-  question.main.click();
-  await flush();
   dispose();
   assert.equal(question.main.hasAttribute("aria-labelledby"), false);
   assert.equal(question.wrap.hasAttribute("data-lg-dock-ui"), false);
   assert.equal(question.main.querySelector(".genidev-question-prompt"), null);
-  assert.equal(question.expandedPrompt.classList.contains("genidev-question-repeat"), false);
   assert.equal(question.body.hidden, false);
   assert.equal(question.cancel.textContent, "Cancel");
   assert.equal(question.cancel.hasAttribute("aria-describedby"), false);
