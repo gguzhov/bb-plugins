@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { checkPdfChanged, readingSpot, scaleAfterUpdate, spotTop, versionVerdict } from "./pdf-update.ts";
+import { changedSinceLastView, checkPdfChanged, lastSpot, readingSpot, rememberView, scaleAfterUpdate, spotTop, versionVerdict } from "./pdf-update.ts";
 
 const known = { etag: '"5f2-18c0"', lastModified: "Thu, 10 Dec 2026 10:00:00 GMT" };
 
@@ -101,6 +101,18 @@ describe("reading position across an update", () => {
     assert.deepEqual(readingSpot(pages, 0), { page: 1, fraction: 0 });
     assert.deepEqual(readingSpot([], 300), { page: 1, fraction: 0 });
     assert.equal(spotTop([], { page: 3, fraction: 0.5 }), 0);
+  });
+});
+
+describe("returning to a PDF", () => {
+  it("knows the place and whether the file changed meanwhile", () => {
+    assert.equal(lastSpot("/a.pdf"), null);
+    assert.equal(changedSinceLastView("/a.pdf", known), false);
+    rememberView("/a.pdf", known, { page: 3, fraction: 0.2 });
+    assert.deepEqual(lastSpot("/a.pdf"), { page: 3, fraction: 0.2 });
+    assert.equal(changedSinceLastView("/a.pdf", { ...known, etag: 'W/"5f2-18c0"' }), false);
+    assert.equal(changedSinceLastView("/a.pdf", { ...known, etag: '"5f3-18c1"' }), true);
+    assert.equal(changedSinceLastView("/b.pdf", known), false);
   });
 });
 

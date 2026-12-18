@@ -9,7 +9,7 @@ import {
 } from "@get-bb/plugin-sdk/app";
 import { isFileAccessError, resolvePdfUrl } from "./pdf-source.ts";
 import { PdfTooLargeError, type LoadProgress } from "./pdf-loader.ts";
-import { CHECK_INTERVAL_MS, checkPdfChanged } from "./pdf-update.ts";
+import { CHECK_INTERVAL_MS, changedSinceLastView, checkPdfChanged, lastSpot, rememberView } from "./pdf-update.ts";
 import { pdfWorkerStats } from "./pdf-worker.ts";
 import { MAX_SCALE, MIN_SCALE, PdfViewer } from "./viewer.ts";
 import { placeInView, popoverKeyAction, unionBox, type Box } from "./popover.ts";
@@ -119,6 +119,8 @@ function PdfFileOpener({ path, source, Original }: PluginFileOpenerProps) {
   const rootRef = useRef<HTMLDivElement>(null);
   /** The file on disk differs from the version on screen. */
   const [stale, setStale] = useState(false);
+  /** The version on screen is newer than the one the reader saw before. */
+  const [updated, setUpdated] = useState(false);
   const [updating, setUpdating] = useState(false);
   const [updateError, setUpdateError] = useState("");
   const url = useMemo(
@@ -140,6 +142,7 @@ function PdfFileOpener({ path, source, Original }: PluginFileOpenerProps) {
     setSendError("");
     setFinderError("");
     setStale(false);
+    setUpdated(false);
     setUpdating(false);
     setUpdateError("");
     const viewer = new PdfViewer(scroller, root, {
@@ -150,14 +153,17 @@ function PdfFileOpener({ path, source, Original }: PluginFileOpenerProps) {
         ),
       onDocument: () =>
         setState((current) => (current.status === "loading" ? { ...current, parsing: true } : current)),
-      onFirstPage: () => setState({ status: "ready", numPages: viewer.numPages }),
+      onFirstPage: () => {
+        setUpdated(changedSinceLastView(url, viewer.version));
+        setState({ status: "ready", numPages: viewer.numPages });
+      },
       onScale: (scale, fitScale) => setZoom({ scale, fitScale }),
       onError: (error) => setState({ status: "error", message: errorMessage(error) }),
     });
     viewerRef.current = viewer;
     window.__pdfChatStats = () => ({ viewer: viewerRef.current?.stats() ?? null, worker: pdfWorkerStats() });
     scroller.scrollTop = 0;
-    void viewer.open(url);
+    void viewer.open(url, lastSpot(url));
     viewer.watchResize();
     viewer.enableZoomInput();
     return () => {
@@ -165,6 +171,16 @@ function PdfFileOpener({ path, source, Original }: PluginFileOpenerProps) {
       if (viewerRef.current === viewer) viewerRef.current = null;
     };
   }, [reloadNonce, url]);
+
+  // A layout effect: its cleanup runs while the pages are still laid out.
+  useLayoutEffect(() => {
+    if (url === null) return;
+    return () => {
+      const viewer = viewerRef.current;
+      const spot = viewer?.currentSpot();
+      if (viewer && spot) rememberView(url, viewer.version, spot);
+    };
+  }, [url]);
 
   // While the tab is on screen, ask bb every few seconds whether the file changed on disk.
   // Hidden tab, collapsed panel or background window: no checks; coming back checks at once.
@@ -224,6 +240,7 @@ function PdfFileOpener({ path, source, Original }: PluginFileOpenerProps) {
       setUpdating(false);
       if (result.ok) {
         setStale(false);
+        setUpdated(true);
         setState({ status: "ready", numPages: result.numPages });
       } else {
         setUpdateError(`Update failed: ${errorMessage(result.error)}`);
@@ -470,6 +487,11 @@ function PdfFileOpener({ path, source, Original }: PluginFileOpenerProps) {
             <Icon name="ArrowReloadHorizontal" aria-hidden />
             {updating ? "Updating…" : "Update PDF"}
           </button>
+        ) : updated ? (
+          <span className="pdf-chat-updated" role="status">
+            <Icon name="Check" aria-hidden />
+            Updated
+          </span>
         ) : null}
         <button
           type="button"

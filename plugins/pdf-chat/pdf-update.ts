@@ -7,7 +7,7 @@
  */
 import type { PdfVersion } from "./pdf-loader.ts";
 
-export const CHECK_INTERVAL_MS = 5000;
+export const CHECK_INTERVAL_MS = 2000;
 const CHECK_TIMEOUT_MS = 10_000;
 
 export type Verdict = "changed" | "same" | "unknown";
@@ -60,6 +60,26 @@ export async function checkPdfChanged(
 
 /** Reading position: the page at the top of the view and how far into it (up to 1). */
 export type ReadingSpot = { page: number; fraction: number };
+
+/**
+ * Where the reader left each PDF. bb rebuilds the tab on every chat switch, so without
+ * this a PDF that changed meanwhile would open on page 1 with no sign of the change.
+ */
+const lastViews = new Map<string, { version: PdfVersion; spot: ReadingSpot }>();
+
+export function rememberView(url: string, version: PdfVersion, spot: ReadingSpot): void {
+  lastViews.set(url, { version, spot });
+}
+
+export function lastSpot(url: string): ReadingSpot | null {
+  return lastViews.get(url)?.spot ?? null;
+}
+
+/** Whether `version` differs from the one the reader saw last time. */
+export function changedSinceLastView(url: string, version: PdfVersion): boolean {
+  const last = lastViews.get(url);
+  return last !== undefined && versionVerdict(last.version, { status: 200, ...version }) === "changed";
+}
 
 /** `pages` are page boxes in scroll-content coordinates, in page order. */
 export function readingSpot(pages: { top: number; height: number }[], scrollTop: number): ReadingSpot {

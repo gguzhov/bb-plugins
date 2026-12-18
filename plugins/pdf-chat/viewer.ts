@@ -10,7 +10,7 @@
  */
 import type { PDFDocumentLoadingTask, PDFDocumentProxy, PDFPageProxy, PDFWorker, RenderTask } from "pdfjs-dist";
 import { loadPdfBytes, type LoadProgress, type PdfVersion } from "./pdf-loader.ts";
-import { readingSpot, scaleAfterUpdate, spotTop } from "./pdf-update.ts";
+import { readingSpot, scaleAfterUpdate, spotTop, type ReadingSpot } from "./pdf-update.ts";
 import { acquirePdfWorker, releasePdfWorker } from "./pdf-worker.ts";
 import { buildTextLayer, type TextItemLike, type TextStyleLike } from "./text-layer.ts";
 import { anchoredScroll, stepZoom, wheelZoomFactor, zoomKey } from "./zoom.ts";
@@ -119,7 +119,7 @@ export class PdfViewer {
     this.root.replaceChildren(wrap);
   }
 
-  async open(url: string): Promise<void> {
+  async open(url: string, spot: ReadingSpot | null = null): Promise<void> {
     const signal = this.controller.signal;
     this.showSkeleton();
     try {
@@ -144,14 +144,17 @@ export class PdfViewer {
       this.version = version;
       this.numPages = pdf.numPages;
       this.callbacks.onDocument?.({ numPages: pdf.numPages, fromCache });
-      const first = await pdf.getPage(1);
+      const proxies = await this.pagesUpTo(pdf, spot?.page ?? 1);
       if (signal.aborted) return;
+      const first = proxies[0]!;
       const base = first.getViewport({ scale: 1 });
       this.fitScale = fitWidthScale(base.width, this.availableWidth());
       this.scale = this.fitScale;
       this.buildSlots(base.width, base.height, first);
+      this.sizeSlots(proxies);
       this.applyScaleVar();
       this.callbacks.onScale?.(this.scale, this.fitScale);
+      if (spot) this.scroller.scrollTop = spotTop(this.pageBoxes(), spot);
       this.observe();
       this.schedule();
       void this.measureRemainingPages();
@@ -163,6 +166,29 @@ export class PdfViewer {
 
   private parse(pdfjs: PdfJs, worker: PDFWorker, data: Uint8Array): PDFDocumentLoadingTask {
     return pdfjs.getDocument({ data, worker, isEvalSupported: false, useSystemFonts: true, enableXfa: false });
+  }
+
+  /** Real sizes up to the reading page, so the restored position does not drift. */
+  private async pagesUpTo(pdf: PDFDocumentProxy, last: number): Promise<PDFPageProxy[]> {
+    const proxies: PDFPageProxy[] = [];
+    for (let number = 1; number <= Math.min(last, pdf.numPages) && !this.destroyed; number++) {
+      proxies.push(await pdf.getPage(number));
+    }
+    return proxies;
+  }
+
+  private sizeSlots(proxies: PDFPageProxy[]): void {
+    for (let index = 1; index < proxies.length; index++) {
+      const slot = this.slots[index]!;
+      slot.proxy = proxies[index]!;
+      this.sizeSlot(slot, slot.proxy);
+    }
+  }
+
+  /** Where the reader is now; null while nothing is laid out (opening, or a hidden tab). */
+  currentSpot(): ReadingSpot | null {
+    if (this.slots.length === 0 || this.scroller.clientHeight === 0) return null;
+    return readingSpot(this.pageBoxes(), this.scroller.scrollTop);
   }
 
   /** Page boxes in scroll-content coordinates. */
@@ -199,12 +225,8 @@ export class PdfViewer {
       const pdf = await task.promise;
       if (signal.aborted) return gone();
       const spot = readingSpot(this.pageBoxes(), this.scroller.scrollTop);
-      // Real sizes up to the reading page, so the restored position does not drift.
-      const proxies: PDFPageProxy[] = [];
-      for (let number = 1; number <= Math.min(spot.page, pdf.numPages); number++) {
-        proxies.push(await pdf.getPage(number));
-        if (signal.aborted) return gone();
-      }
+      const proxies = await this.pagesUpTo(pdf, spot.page);
+      if (signal.aborted) return gone();
       this.swapDocument(task, pdf, version, proxies, spot);
       return { ok: true, numPages: pdf.numPages };
     } catch (error) {
@@ -244,11 +266,7 @@ export class PdfViewer {
     this.fitScale = fitWidthScale(base.width, this.availableWidth());
     this.scale = scaleAfterUpdate(this.scale, oldFitScale, this.fitScale);
     this.buildSlots(base.width, base.height, first);
-    for (let index = 1; index < proxies.length; index++) {
-      const slot = this.slots[index]!;
-      slot.proxy = proxies[index]!;
-      this.sizeSlot(slot, slot.proxy);
-    }
+    this.sizeSlots(proxies);
     this.applyScaleVar();
     this.callbacks.onScale?.(this.scale, this.fitScale);
     this.scroller.scrollTop = spotTop(this.pageBoxes(), spot);
