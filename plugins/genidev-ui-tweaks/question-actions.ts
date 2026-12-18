@@ -10,6 +10,15 @@ const OPTION_DESCRIPTION = "fieldset button[aria-pressed] > span:nth-child(2) > 
 const OPTION_SEPARATOR = "data-genidev-question-separator";
 const ENDING_PUNCTUATION = /[.!?…:;,][»”"')\]]*$/u;
 
+// BB's own labels inside the form: the free answer option, its field and the step counter.
+const OWN_ANSWER = "fieldset > div > button[aria-pressed]:last-child > span:nth-child(2) > span:first-child, fieldset > div > div:last-child > button[aria-pressed] > span:nth-child(2) > span:first-child";
+const STEP_COUNTER = ":scope > div:first-child > span:last-child";
+const LABELS: ReadonlyArray<[selector: string, original: string, caption: string]> = [
+  [OWN_ANSWER, "Other…", "Свой ответ"],
+  [STEP_COUNTER, " of ", " из "],
+];
+const PLACEHOLDER = { original: "Type your own answer…", caption: "Напишите свой ответ" };
+
 type Action = {
   button: HTMLButtonElement;
   node: Text;
@@ -37,6 +46,7 @@ export type QuestionActions = {
   request: () => Promise<void>;
   intercept: (event: Event) => void;
   error: HTMLElement | null;
+  labels: Map<Text, { original: string; caption: string }>;
 };
 
 function resetAction(action: Action | null, className: string): void {
@@ -55,6 +65,21 @@ function joinOptionDescriptions(form: Element): void {
   }
 }
 
+function translateLabels(form: Element, labels: QuestionActions["labels"]): void {
+  for (const [selector, original, caption] of LABELS) {
+    for (const element of Array.from(form.querySelectorAll(selector))) {
+      for (const node of Array.from(element.childNodes)) {
+        if (node.nodeType !== 3 || (node as Text).data !== original) continue;
+        labels.set(node as Text, { original, caption });
+        (node as Text).data = caption;
+      }
+    }
+  }
+  for (const field of Array.from(form.querySelectorAll("textarea"))) {
+    if (field.placeholder === PLACEHOLDER.original) field.placeholder = PLACEHOLDER.caption;
+  }
+}
+
 export function restoreQuestionActions(actions: QuestionActions | null): void {
   if (!actions) return;
   resetAction(actions.cancel, "genidev-question-cancel");
@@ -65,6 +90,12 @@ export function restoreQuestionActions(actions: QuestionActions | null): void {
   actions.cancel.button.removeEventListener("click", actions.intercept, true);
   actions.cancel.button.removeAttribute("aria-busy");
   actions.error?.remove();
+  for (const [node, { original, caption }] of actions.labels) {
+    if (node.data === caption) node.data = original;
+  }
+  for (const field of Array.from(actions.form.querySelectorAll("textarea"))) {
+    if (field.placeholder === PLACEHOLDER.caption) field.placeholder = PLACEHOLDER.original;
+  }
   for (const description of Array.from(actions.form.querySelectorAll(OPTION_DESCRIPTION))) {
     description.removeAttribute(OPTION_SEPARATOR);
   }
@@ -109,12 +140,13 @@ export function updateQuestionActions(
     previous.forward = forward;
     previous.back = back;
     previous.cancel = cancel;
+    translateLabels(form, previous.labels);
     return previous;
   }
 
   let busy = false;
   const actions: QuestionActions = {
-    form, footer, cancel, back, forward, request, error: null,
+    form, footer, cancel, back, forward, request, error: null, labels: new Map(),
     intercept(event) {
       // The native Cancel handler for provider questions stops the turn.
       event.preventDefault();
@@ -139,6 +171,7 @@ export function updateQuestionActions(
       });
     },
   };
+  translateLabels(form, actions.labels);
   cancel.button.addEventListener("click", actions.intercept, true);
   return actions;
 }

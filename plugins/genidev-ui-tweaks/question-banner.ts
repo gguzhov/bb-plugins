@@ -13,13 +13,15 @@ export const QUESTION_TOGGLE = "button[aria-expanded][aria-controls]";
 export const QUESTION_PART = "data-genidev-question-part";
 const DECK_UI = "data-lg-dock-ui";
 const DECK_CHANGE = "liquid-glass:composer-dock-change";
-const OPEN_TITLE = "Вопрос ждёт ответа";
+const SHORT_TITLE = "Вопрос";
+const HEADER_LIMIT = 160;
 
 type QuestionRow = {
   header: Element;
   button: HTMLButtonElement;
   label: Element;
   caption: HTMLSpanElement;
+  repeatedPrompt: Element | null;
   attribution: Element | null;
   labelledBy: string | null;
   deckItem: Element | null;
@@ -56,7 +58,7 @@ function prepareRow(
   const ownsDeckMark = deckItem !== null && !deckItem.hasAttribute(DECK_UI);
   deckItem?.classList.add("genidev-question-stack-item");
   if (ownsDeckMark) deckItem.setAttribute(DECK_UI, "");
-  return { header, button, label, caption, attribution: null, labelledBy, deckItem, ownsDeckMark, actions: null };
+  return { header, button, label, caption, repeatedPrompt: null, attribution: null, labelledBy, deckItem, ownsDeckMark, actions: null };
 }
 
 function restoreRow(banner: Element, row: QuestionRow): void {
@@ -68,6 +70,7 @@ function restoreRow(banner: Element, row: QuestionRow): void {
   row.header.removeAttribute(QUESTION_PART);
   row.button.classList.remove("genidev-question-toggle");
   row.label.removeAttribute(QUESTION_PART);
+  row.repeatedPrompt?.classList.remove("genidev-question-repeat");
   row.attribution?.classList.remove("genidev-question-attribution");
   row.caption.remove();
   row.deckItem?.classList.remove("genidev-question-stack-item");
@@ -111,13 +114,22 @@ export function installQuestionBanners(
         rows.set(banner, row);
         updateDeck ||= row.ownsDeckMark;
       }
-      // The open form already shows the full question, so the header only names the card.
-      const title = button.getAttribute("aria-expanded") === "true" ? OPEN_TITLE : prompt;
+      // The header is the question itself. BB's copy stays in the scrolling body
+      // when it has formatting the header would lose or is too long for a header.
+      const preview = legend?.nextElementSibling?.matches("[data-markdown-preview]") ? legend.nextElementSibling : null;
+      const repeatedPrompt = preview?.textContent?.trim() === prompt && prompt.length <= HEADER_LIMIT ? preview : null;
+      if (row.repeatedPrompt !== repeatedPrompt) {
+        row.repeatedPrompt?.classList.remove("genidev-question-repeat");
+        repeatedPrompt?.classList.add("genidev-question-repeat");
+        row.repeatedPrompt = repeatedPrompt;
+      }
+      const promptInBody = preview !== null && repeatedPrompt === null;
+      const title = promptInBody && button.getAttribute("aria-expanded") === "true" ? SHORT_TITLE : prompt;
       if (row.caption.textContent !== title) {
         row.caption.textContent = title;
         row.caption.title = title;
       }
-      const attribution = kind === "codex" ? banner.querySelector(":scope > div[id] > div > p:first-child") : null;
+      const attribution = kind !== "provider" ? banner.querySelector(":scope > div[id] > div > p:first-child") : null;
       if (row.attribution !== attribution) {
         row.attribution?.classList.remove("genidev-question-attribution");
         attribution?.classList.add("genidev-question-attribution");

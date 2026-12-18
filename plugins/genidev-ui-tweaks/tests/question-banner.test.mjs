@@ -4,7 +4,6 @@ import { JSDOM } from "jsdom";
 import { installQuestionBanners } from "../question-banner.ts";
 
 const prompt = "Какой вариант макета использовать?";
-const openTitle = "Вопрос ждёт ответа";
 const flush = () => new Promise((resolve) => setImmediate(resolve));
 
 function fixture(t) {
@@ -33,10 +32,11 @@ function fixture(t) {
     legend.textContent = question;
     const expandedPrompt = legend.nextElementSibling;
     expandedPrompt.textContent = question;
+    expandedPrompt.dataset.markdownPreview = "";
     const [main, chevron, choice, cancel, submit] = banner.querySelectorAll("button");
     const form = banner.querySelector("[data-question-form]");
     const body = form.parentElement;
-    if (variant === "codex") {
+    if (variant === "codex" || variant === "plugin") {
       const label = main.querySelector("span[title]");
       label.title = question;
       label.textContent = question;
@@ -93,9 +93,9 @@ for (const variant of ["provider", "plugin", "codex"]) {
 
     assert.equal(row.body.hidden, false);
     const caption = row.main.querySelector(".genidev-question-prompt");
-    assert.equal(caption.textContent, openTitle);
+    assert.equal(caption.textContent, prompt);
     assert.equal(row.main.getAttribute("aria-labelledby"), caption.id);
-    assert.equal(row.expandedPrompt.textContent, prompt);
+    assert.ok(row.expandedPrompt.classList.contains("genidev-question-repeat"));
     assert.equal(row.legend.textContent, prompt);
     assert.equal(row.wrap.hasAttribute("data-lg-dock-ui"), true);
 
@@ -106,7 +106,7 @@ for (const variant of ["provider", "plugin", "codex"]) {
     row.chevron.click();
     await flush();
     assert.equal(row.body.hidden, false);
-    assert.equal(caption.textContent, openTitle);
+    assert.equal(caption.textContent, prompt);
 
     assert.equal(row.submit.textContent, "Ответить");
     assert.ok(row.submit.disabled);
@@ -149,7 +149,7 @@ test("Codex получает отдельную строку в колоде д�
   t.after(dispose);
   assert.ok(row.banner.classList.contains("genidev-question-banner"));
   assert.ok(row.wrap.hasAttribute("data-lg-dock-ui"));
-  assert.equal(row.main.querySelector(".genidev-question-prompt").textContent, openTitle);
+  assert.equal(row.main.querySelector(".genidev-question-prompt").textContent, prompt);
 
   row.banner.firstElementChild.className = "react-header-expanded";
   row.main.querySelector('span[title]').className = "react-label-expanded";
@@ -222,11 +222,48 @@ test("свёрнутая строка показывает текущий воп
   next.show(true);
   await flush();
   assert.equal(next.body.hidden, false);
-  assert.equal(next.main.querySelector(".genidev-question-prompt").textContent, openTitle);
+  assert.equal(next.main.querySelector(".genidev-question-prompt").textContent, "Другой вопрос?");
   next.main.querySelector(".genidev-question-prompt").remove();
   next.main.click();
   await flush();
   assert.equal(next.main.querySelector(".genidev-question-prompt").textContent, "Другой вопрос?");
+});
+
+test("вопрос с разметкой остаётся в теле, а подписи BB переводятся и возвращаются", async (t) => {
+  const { document, mount } = fixture(t);
+  const row = mount("one", { question: "Взять `main`?" });
+  row.expandedPrompt.innerHTML = "<p>Взять <code>main</code>?</p>";
+  const own = row.choice.cloneNode(true);
+  own.lastElementChild.innerHTML = "<span>Other…</span>";
+  row.choice.after(own);
+  const field = document.createElement("textarea");
+  field.placeholder = "Type your own answer…";
+  row.form.querySelector("fieldset").append(field);
+  const steps = document.createElement("div");
+  steps.innerHTML = "<div></div><span></span>";
+  steps.lastElementChild.append("1", " of ", "2");
+  row.form.prepend(steps);
+  const dispose = installQuestionBanners(document);
+  t.after(dispose);
+  const title = () => row.main.querySelector(".genidev-question-prompt").textContent;
+  assert.equal(title(), "Вопрос");
+  assert.equal(row.expandedPrompt.classList.contains("genidev-question-repeat"), false);
+  assert.equal(own.textContent.trim(), "Свой ответ");
+  assert.equal(row.choice.textContent.includes("Свой ответ"), false);
+  assert.equal(field.placeholder, "Напишите свой ответ");
+  assert.equal(steps.textContent, "1 из 2");
+  row.main.click();
+  await flush();
+  assert.equal(title(), "Взять `main`?");
+  row.main.click();
+  row.legend.textContent = row.expandedPrompt.textContent = "Длинный вопрос? ".repeat(20).trim();
+  await flush();
+  assert.equal(title(), "Вопрос");
+  assert.equal(row.expandedPrompt.classList.contains("genidev-question-repeat"), false);
+  dispose();
+  assert.equal(own.textContent.trim(), "Other…");
+  assert.equal(field.placeholder, "Type your own answer…");
+  assert.equal(steps.textContent, "1 of 2");
 });
 
 test("Далее и Назад сохраняются при переключении вопросов", async (t) => {

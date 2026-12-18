@@ -21,6 +21,7 @@ section.genidev-question-banner[data-testid] {
 
 /* Header: one line, the whole of it toggles the form */
 .genidev-question-banner > [data-genidev-question-part="header"] {
+  align-items: flex-start;
   gap: 0;
   min-height: 36px;
   padding: 0;
@@ -39,11 +40,7 @@ section.genidev-question-banner[data-testid] {
 }
 
 [data-genidev-question-part="header"] > .genidev-question-toggle {
-  padding: 6px 0 6px 12px;
-}
-
-.genidev-question-toggle > span {
-  align-items: center;
+  padding: 9px 0 9px 12px;
 }
 
 .genidev-question-toggle > span > span > span[aria-hidden] {
@@ -73,6 +70,7 @@ section.genidev-question-banner[data-testid] {
 }
 
 [data-genidev-question-part="original-label"],
+.genidev-question-repeat,
 .genidev-question-attribution {
   display: none;
 }
@@ -88,10 +86,15 @@ section.genidev-question-banner[data-testid] {
   text-align: start;
 }
 
+.genidev-question-toggle[aria-expanded="true"] .genidev-question-prompt {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
 /* Body: capped at 45% of the window, scrolls inside, the buttons stay in view */
 .genidev-question-banner > :has(.genidev-question-form) {
   max-height: 45vh;
-  padding: 12px 14px 0;
+  padding: 6px 6px 0;
   border-top: 1px solid var(--border);
   background-color: var(--popover, var(--background));
 }
@@ -101,6 +104,16 @@ section.genidev-question-banner[data-testid] {
   padding: 0;
   font-size: 12px;
   line-height: 1.45;
+}
+
+/* Everything but the option rows lines up with the status dot. */
+.genidev-question-form > div:first-child:not(:has(fieldset)),
+.genidev-question-form legend + [data-markdown-preview] {
+  margin-inline: 6px;
+}
+
+.genidev-question-form fieldset > div:has(> textarea) {
+  margin: 6px;
 }
 
 .genidev-question-form > div,
@@ -140,6 +153,15 @@ section.genidev-question-banner[data-testid] {
   overflow: visible;
 }
 
+.genidev-question-form fieldset button[aria-pressed] > span:nth-child(2) > span:nth-child(2) {
+  color: var(--muted-foreground);
+}
+
+/* The number key still picks the option, the hint shows on hover. */
+.genidev-question-form fieldset button[aria-pressed]:not(:hover, :focus-visible) > kbd {
+  opacity: 0;
+}
+
 .genidev-question-form fieldset button[aria-pressed] > span:nth-child(2) > span:nth-child(2)::before {
   content: attr(data-genidev-question-separator) " ";
 }
@@ -152,8 +174,8 @@ section.genidev-question-banner[data-testid] {
   position: sticky;
   bottom: 0;
   flex-wrap: wrap;
-  margin-block-start: 4px;
-  padding-block: 8px 12px;
+  margin-block-start: 2px;
+  padding: 6px 6px 10px 0;
   background-color: var(--popover, var(--background));
 }
 
@@ -167,8 +189,14 @@ section.genidev-question-banner[data-testid] {
 
 /* Both secondary buttons look the same; themes paint BB's outline button with !important. */
 .genidev-question-banner .genidev-question-form .genidev-question-actions :is(.genidev-question-cancel, .genidev-question-back)[type="button"] {
-  border: 1px solid var(--border) !important;
+  border-color: transparent !important;
   background-color: transparent !important;
+  padding-inline: 6px !important;
+  color: var(--muted-foreground);
+}
+
+.genidev-question-banner .genidev-question-form .genidev-question-actions :is(.genidev-question-cancel, .genidev-question-back)[type="button"]:hover {
+  color: var(--foreground);
 }
 
 .genidev-question-action-error {
@@ -212,8 +240,17 @@ section.genidev-question-banner[data-testid] {
 
   .genidev-question-form fieldset button[aria-pressed],
   .genidev-question-form textarea,
-  .genidev-question-form legend + [data-markdown-preview] {
+  .genidev-question-form legend + [data-markdown-preview],
+  .genidev-question-toggle[aria-expanded="true"] .genidev-question-prompt {
     font-size: 14px;
+  }
+
+  [data-genidev-question-part="header"] > .genidev-question-toggle {
+    padding-block: 13px;
+  }
+
+  .genidev-question-form fieldset button[aria-pressed] > kbd {
+    display: none;
   }
 
   .genidev-question-form .genidev-question-actions {
