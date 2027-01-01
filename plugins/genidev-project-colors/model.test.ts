@@ -4,7 +4,8 @@ import {JSDOM} from 'jsdom';
 import {createFakePluginHost} from '@get-bb/plugin-sdk/testing';
 import plugin from './server';
 import {decorateProjects} from './decoration';
-import {FULL_WIDTH_SETTING,PALETTE,defaultColor,validColor} from './palette';
+import {LANGUAGE_SETTING,STRINGS,resolveLanguage,saveErrorText} from './strings';
+import {FULL_WIDTH_SETTING,PALETTE,defaultColor,settingsSwatches,validColor} from './palette';
 test('palette: valid, stable across Unicode forms',()=>{assert.equal(new Set(PALETTE.map(x=>x.hex)).size,8);assert(PALETTE.every(x=>validColor(x.hex)));assert.equal(defaultColor('Зимний сад'),defaultColor('Зимний сад'));assert(!validColor('red;display:none'));});
 test('RPC validates, persists custom colors and explicit reset',async()=>{
  let {bb,harness}=createFakePluginHost({pluginId:'genidev-project-colors',sdk:{projects:{list:async()=>[{id:'p1',name:'Demo project'}] as any}}});
@@ -15,7 +16,7 @@ test('RPC validates, persists custom colors and explicit reset',async()=>{
  harness=(await harness.lifecycle.reload(plugin)).harness;
  const loaded:any=await harness.behavior.callRpc('state',null);assert.equal(loaded.projects[0].color,'#ABCDEF');
  await assert.rejects(()=>harness.behavior.callRpc('set',{projectId:'p1',color:'javascript:1'}));
- await assert.rejects(()=>harness.behavior.callRpc('set',{projectId:'missing',color:'#ffffff'}));
+ await assert.rejects(()=>harness.behavior.callRpc('set',{projectId:'missing',color:'#ffffff'}),(e:any)=>e.code==='not_found'&&saveErrorText(e,STRINGS.ru)===STRINGS.ru.projectGone);
  await harness.behavior.callRpc('set',{projectId:'p1',color:null});
  const reset:any=await harness.behavior.callRpc('state',null);assert.equal(reset.projects[0].color,null);
  for(const color of ['#112233','#445566','#778899','#112233'])await harness.behavior.callRpc('set',{projectId:'p1',color});
@@ -112,7 +113,7 @@ test('project menu uses click fallback, resolves the reopened menu and stays bef
  observer.disconnect();ctrl.abort();dispose();dom.window.close();
 });
 
-import {watchMenuExit} from './menu-lifecycle';
+import {watchMenuExit,watchPickerEscape} from './menu-lifecycle';
 test('Colour flyout closes for sibling hover/focus and outside clicks, not inside controls',()=>{
  const dom=new JSDOM('<body><div role="menu"><button id="filter" role="menuitem">Filter</button><div id="anchor"><button>Colour</button><div><input id="rgb"></div></div></div><div id="outside"></div></body>');
  const d=dom.window.document;let closes=0;
@@ -167,4 +168,46 @@ test('BB 0.52: late settings sections, remount and navigation without a new head
  w.history.pushState({},'','/settings');
  w.dispatchEvent(new w.PopStateEvent('popstate'));
  await settle();assert.equal(id,null);assert.equal(document.querySelector('.pc-project-surface'),null);
+});
+test('language: a pinned setting wins; auto is Russian for ru tags, English for everything else',()=>{
+ assert.equal(resolveLanguage('ru','en-US'),'ru');assert.equal(resolveLanguage('en','ru-RU'),'en');
+ for(const setting of ['auto',undefined,'de'])assert.equal(resolveLanguage(setting,'ru-RU'),'ru',String(setting));
+ for(const locale of ['ru','RU','ru-RU','ru_RU','ru-Cyrl-KZ'])assert.equal(resolveLanguage('auto',locale),'ru',locale);
+ for(const locale of ['en','en-US','uk-UA','de','rue','run','','en-RU',null,undefined])assert.equal(resolveLanguage('auto',locale),'en',String(locale));
+});
+test('language setting is registered and defaults to auto',async()=>{
+ const {bb,harness}=createFakePluginHost({pluginId:'genidev-project-colors',sdk:{projects:{list:async()=>[] as any}}});
+ await plugin(bb);const d:any=harness.registrations.settingsDescriptors[LANGUAGE_SETTING];
+ assert.equal(d.type,'select');assert.equal(d.default,'auto');assert.deepEqual(d.options,['auto','en','ru']);
+ await harness.lifecycle.dispose();
+});
+test('strings: both languages are filled in and English has no Cyrillic',()=>{
+ const text=(value:unknown)=>typeof value==='function'?value(1,'#4F8FF7'):value;
+ assert.deepEqual(Object.keys(STRINGS.ru).sort(),Object.keys(STRINGS.en).sort());
+ for(const[key,value]of Object.entries(STRINGS.en)){assert(text(value).trim(),key);assert.doesNotMatch(text(value),/[А-Яа-яЁё]/,key);}
+ for(const[key,value]of Object.entries(STRINGS.ru))assert(text(value).trim(),key);
+});
+test('save errors: known refusals are translated, other details are kept',()=>{
+ const gone=Object.assign(new Error('Project no longer exists'),{code:'not_found'});
+ assert.equal(saveErrorText(gone,STRINGS.en),STRINGS.en.projectGone);assert.equal(saveErrorText(gone,STRINGS.ru),STRINGS.ru.projectGone);
+ assert.equal(saveErrorText(new Error('offline'),STRINGS.ru),'Не удалось сохранить цвет: offline');
+ assert.equal(saveErrorText('boom',STRINGS.en),STRINGS.en.saveFailed);
+});
+test('settings swatches: whole palette, plus the current colour only when it is custom',()=>{
+ const palette=PALETTE.map(c=>c.hex);
+ assert.deepEqual(settingsSwatches(null),palette);
+ assert.deepEqual(settingsSwatches('#d59b38'),palette);
+ assert.deepEqual(settingsSwatches('#abcdef'),[...palette,'#ABCDEF']);
+});
+test('settings picker: Escape closes it from inside or after focus is lost, never from another control',()=>{
+ const dom=new JSDOM('<body><div id="row"><input id="rgb"></div><input id="other"></body>');
+ const d=dom.window.document;let closes=0,host=0;
+ d.addEventListener('keydown',()=>host++,true);
+ const stop=watchPickerEscape(d.querySelector<HTMLElement>('#row')!,()=>closes++);
+ const press=(key='Escape')=>{const e=new dom.window.KeyboardEvent('keydown',{key,bubbles:true,cancelable:true});d.activeElement!.dispatchEvent(e);return e.defaultPrevented;};
+ d.querySelector<HTMLElement>('#rgb')!.focus();assert(press());assert.deepEqual([closes,host],[1,0]);
+ d.querySelector<HTMLElement>('#rgb')!.blur();assert.equal(d.activeElement,d.body);assert(press());assert.deepEqual([closes,host],[2,0]);
+ assert(!press('Enter'));assert.deepEqual([closes,host],[2,1]);
+ d.querySelector<HTMLElement>('#other')!.focus();assert(!press());assert.deepEqual([closes,host],[2,2]);
+ stop();d.querySelector<HTMLElement>('#rgb')!.focus();assert(!press());assert.deepEqual([closes,host],[2,3]);dom.window.close();
 });

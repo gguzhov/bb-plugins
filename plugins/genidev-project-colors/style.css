@@ -23,9 +23,6 @@ html[data-pc-underline=full] .pc-project-header:has(.pi-project-icon.pi-no-under
 .pc-hue{display:flex;gap:8px;align-items:center;min-height:44px;font-size:12px}.pc-hue input{min-width:0;flex:1;height:44px;accent-color:var(--foreground)}
 .pc-rgb{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;font-size:12px}.pc-rgb label{min-width:0}.pc-rgb input{display:block;box-sizing:border-box;width:100%;min-height:44px;padding:4px;border:1px solid var(--border);border-radius:4px;background:var(--background);color:var(--foreground)}.pc-apply{grid-column:1/-1;min-height:44px;background:var(--secondary);border:0;border-radius:6px;color:var(--foreground);cursor:pointer}.pc-status:empty{display:none}.pc-status{font-size:12px;}
 @container(min-width:460px){.pc-swatches{grid-template-columns:repeat(10,44px)}}
-.pc-project-surface .pc-strip-title{margin:0;font-size:14px;line-height:20px;font-weight:600;}
-.pc-project-surface .pc-swatches button{width:44px;height:44px;flex-basis:44px;}
-.pc-project-surface{margin:12px 0 24px;}.pc-project-surface .pc-project-name{display:none;}.pc-project-surface .pc-setting-row{padding:8px 0 16px;}
 .pc-created-backdrop{position:fixed;inset:0;z-index:1000;background:#0005;display:grid;place-items:center;padding:16px;}
 .pc-created{width:480px;max-width:100%;max-height:calc(100dvh - 32px);overflow:auto;background:var(--background);color:var(--foreground);padding:20px;border-radius:12px;box-sizing:border-box;}.pc-created>.pc-apply{width:100%;margin-top:12px;}
 
@@ -54,3 +51,22 @@ html[data-pc-underline=full] .pc-project-header:has(.pi-project-icon.pi-no-under
 /* "Colour" trigger: look comes entirely from the native submenu item's own utility classes (copied at runtime in app.tsx);
    only width/alignment live here (no colours, borders or fonts, which would outrank layered utilities), so themes that restyle native items restyle this one too. */
 .pc-menu-trigger{width:100%;text-align:left;}
+
+/* Project settings page: one row in a card, like "Project information"; the chevron opens the picker inside the card. */
+.pc-project-surface{margin:12px 0 24px;}
+.pc-project-surface .pc-setting-row{position:relative;display:flex;flex-wrap:wrap;align-items:center;gap:0 8px;padding:8px 8px 8px 16px;border:1px solid var(--border);border-radius:8px;}
+.pc-project-surface .pc-strip-title{margin:0 auto 0 0;font-size:14px;line-height:20px;font-weight:400;}
+.pc-project-surface .pc-swatches{flex-wrap:wrap;overflow:visible;}
+.pc-project-surface .pc-swatches button{width:28px;height:32px;flex-basis:28px;}
+.pc-toggle{display:grid;place-items:center;width:32px;height:32px;padding:0;border:0;border-radius:6px;background:transparent;color:var(--muted-foreground);cursor:pointer;}
+.pc-toggle:hover{background:var(--accent);color:var(--foreground);}
+.pc-toggle svg{width:16px;height:16px;}.pc-toggle[aria-expanded=true] svg{transform:rotate(180deg);}
+.pc-project-surface .pc-custom{flex:0 0 100%;width:100%;margin:8px 0 0;padding:12px 8px 8px 0;border:0;border-top:1px solid var(--border);border-radius:0;background:transparent;}
+.pc-project-surface .pc-hue{min-height:28px;}.pc-project-surface .pc-hue input{height:28px;}
+.pc-project-surface .pc-rgb input,.pc-project-surface .pc-apply{min-height:32px;height:32px;}
+.pc-project-surface [role=alert]{flex:0 0 100%;margin:4px 0;}
+/* Announced only: a visible line would make the card jump on every save. */
+.pc-project-surface .pc-status{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap;}
+@container(max-width:459.98px){.pc-project-surface .pc-swatches{order:1;flex:0 0 100%;margin-left:-6px;}.pc-project-surface :is(.pc-custom,[role=alert]){order:2;}}
+@container(min-width:460px){.pc-project-surface .pc-custom{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);grid-template-rows:auto 1fr;gap:8px 16px;}.pc-project-surface .pc-spectrum{grid-row:1/3;height:auto;min-height:120px;}}
+@media(pointer:coarse){.pc-project-surface .pc-swatches button,.pc-toggle{width:44px;height:44px;flex-basis:44px;}.pc-project-surface .pc-hue,.pc-project-surface .pc-rgb input,.pc-project-surface .pc-apply{min-height:44px;}}

@@ -22,3 +22,18 @@ export function watchMenuExit(anchor:HTMLElement, close:()=>void, graceMs=320){
  doc.addEventListener('gotpointercapture',capture,true);doc.addEventListener('pointerup',release,true);doc.addEventListener('pointercancel',release,true);doc.addEventListener('lostpointercapture',release,true);
  return()=>{disposed=true;cancel();held.clear();menu?.classList.remove('pc-colour-open');doc.removeEventListener('pointerover',hover,true);doc.removeEventListener('focusin',focus,true);doc.removeEventListener('pointerdown',down,true);doc.removeEventListener('pointerout',exit,true);doc.removeEventListener('gotpointercapture',capture,true);doc.removeEventListener('pointerup',release,true);doc.removeEventListener('pointercancel',release,true);doc.removeEventListener('lostpointercapture',release,true);};
 }
+/**
+ * Escape closes the settings picker before bb sees the key. Focus falls back to <body> after a click on the spectrum
+ * or when a focused control is disabled during a save, so that counts as the picker too; a focused control elsewhere keeps its Escape.
+ */
+export function watchPickerEscape(row:HTMLElement,close:()=>void){
+ const doc=row.ownerDocument;const view=doc.defaultView!;
+ const keydown=(e:KeyboardEvent)=>{
+  if(e.key!=='Escape'||e.defaultPrevented||e.isComposing)return;
+  const focused=doc.activeElement;
+  if(focused&&focused!==doc.body&&!row.contains(focused))return;
+  e.preventDefault();e.stopImmediatePropagation();close();
+ };
+ view.addEventListener('keydown',keydown,true);
+ return()=>view.removeEventListener('keydown',keydown,true);
+}
