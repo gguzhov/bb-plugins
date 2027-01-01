@@ -4,6 +4,7 @@ import {JSDOM} from 'jsdom';
 import {createFakePluginHost} from '@get-bb/plugin-sdk/testing';
 import plugin from './server';
 import {decorateProjects} from './decoration';
+import {LANGUAGE_SETTING,STRINGS,resolveLanguage,saveErrorText} from './strings';
 import {FULL_WIDTH_SETTING,PALETTE,defaultColor,validColor} from './palette';
 test('palette: valid, stable across Unicode forms',()=>{assert.equal(new Set(PALETTE.map(x=>x.hex)).size,8);assert(PALETTE.every(x=>validColor(x.hex)));assert.equal(defaultColor('Зимний сад'),defaultColor('Зимний сад'));assert(!validColor('red;display:none'));});
 test('RPC validates, persists custom colors and explicit reset',async()=>{
@@ -15,7 +16,7 @@ test('RPC validates, persists custom colors and explicit reset',async()=>{
  harness=(await harness.lifecycle.reload(plugin)).harness;
  const loaded:any=await harness.behavior.callRpc('state',null);assert.equal(loaded.projects[0].color,'#ABCDEF');
  await assert.rejects(()=>harness.behavior.callRpc('set',{projectId:'p1',color:'javascript:1'}));
- await assert.rejects(()=>harness.behavior.callRpc('set',{projectId:'missing',color:'#ffffff'}));
+ await assert.rejects(()=>harness.behavior.callRpc('set',{projectId:'missing',color:'#ffffff'}),(e:any)=>e.code==='not_found'&&saveErrorText(e,STRINGS.ru)===STRINGS.ru.projectGone);
  await harness.behavior.callRpc('set',{projectId:'p1',color:null});
  const reset:any=await harness.behavior.callRpc('state',null);assert.equal(reset.projects[0].color,null);
  for(const color of ['#112233','#445566','#778899','#112233'])await harness.behavior.callRpc('set',{projectId:'p1',color});
@@ -167,4 +168,28 @@ test('BB 0.52: settings remain unchanged across navigation and another project m
  assert.equal(id,null);
  assert.equal(root.innerHTML,original);
  assert.equal(document.querySelector('.pc-settings'),null);
+});
+test('language: a pinned setting wins; auto is Russian for ru tags, English for everything else',()=>{
+ assert.equal(resolveLanguage('ru','en-US'),'ru');assert.equal(resolveLanguage('en','ru-RU'),'en');
+ for(const setting of ['auto',undefined,'de'])assert.equal(resolveLanguage(setting,'ru-RU'),'ru',String(setting));
+ for(const locale of ['ru','RU','ru-RU','ru_RU','ru-Cyrl-KZ'])assert.equal(resolveLanguage('auto',locale),'ru',locale);
+ for(const locale of ['en','en-US','uk-UA','de','rue','run','','en-RU',null,undefined])assert.equal(resolveLanguage('auto',locale),'en',String(locale));
+});
+test('language setting is registered and defaults to auto',async()=>{
+ const {bb,harness}=createFakePluginHost({pluginId:'genidev-project-colors',sdk:{projects:{list:async()=>[] as any}}});
+ await plugin(bb);const d:any=harness.registrations.settingsDescriptors[LANGUAGE_SETTING];
+ assert.equal(d.type,'select');assert.equal(d.default,'auto');assert.deepEqual(d.options,['auto','en','ru']);
+ await harness.lifecycle.dispose();
+});
+test('strings: both languages are filled in and English has no Cyrillic',()=>{
+ const text=(value:unknown)=>typeof value==='function'?value(1,'#4F8FF7'):value;
+ assert.deepEqual(Object.keys(STRINGS.ru).sort(),Object.keys(STRINGS.en).sort());
+ for(const[key,value]of Object.entries(STRINGS.en)){assert(text(value).trim(),key);assert.doesNotMatch(text(value),/[А-Яа-яЁё]/,key);}
+ for(const[key,value]of Object.entries(STRINGS.ru))assert(text(value).trim(),key);
+});
+test('save errors: known refusals are translated, other details are kept',()=>{
+ const gone=Object.assign(new Error('Project no longer exists'),{code:'not_found'});
+ assert.equal(saveErrorText(gone,STRINGS.en),STRINGS.en.projectGone);assert.equal(saveErrorText(gone,STRINGS.ru),STRINGS.ru.projectGone);
+ assert.equal(saveErrorText(new Error('offline'),STRINGS.ru),'Не удалось сохранить цвет: offline');
+ assert.equal(saveErrorText('boom',STRINGS.en),STRINGS.en.saveFailed);
 });

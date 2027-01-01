@@ -7,8 +7,10 @@ import {experimental_Icon as Icon,definePluginApp,useRpc,useRealtime,useSettings
 import type {rpcContract} from './server';
 import {FULL_WIDTH_SETTING,PALETTE,type ProjectColor} from './palette';
 import {fromHsv,hex,toHsv} from './color';
+import {LANGUAGE_SETTING,STRINGS,resolveLanguage,saveErrorText} from './strings';
 import {decorateProjects,UNDERLINE_ATTRIBUTE} from './decoration';
 import './style.css';
+const useStrings=()=>STRINGS[resolveLanguage(useSettings().values?.[LANGUAGE_SETTING],navigator.language)];
 function useColors(){
  const {projects:catalog}=experimental_useSidebarThreads();const catalogKey=catalog.map(p=>p.id+':'+p.name).join('|');
  const rpc=useRpc<typeof rpcContract>();const[projects,setProjects]=useState<ProjectColor[]>([]);const[error,setError]=useState('');const[recent,setRecent]=useState<string[]>([]);
@@ -17,6 +19,7 @@ function useColors(){
  return {projects,recent,error,rpc,refresh};
 }
 function Colors(){
+ const t=useStrings();
  const{projects,recent,rpc,refresh}=useColors();const fullWidth=useSettings().values?.[FULL_WIDTH_SETTING]===true;
  useEffect(()=>{const root=document.documentElement;if(fullWidth)root.setAttribute(UNDERLINE_ATTRIBUTE,'full');else root.removeAttribute(UNDERLINE_ATTRIBUTE);return()=>root.removeAttribute(UNDERLINE_ATTRIBUTE);},[fullWidth]);
  const[surface,setSurface]=useState<{id:string;host:HTMLElement}|null>(null);const[created,setCreated]=useState<string|null>(null);const baseline=useRef<{ids:Set<string>;time:number}|null>(null);const current=useRef(projects);current.current=projects;
@@ -25,12 +28,13 @@ function Colors(){
  useEffect(()=>{const b=baseline.current;if(!b)return;if(Date.now()-b.time>300000){baseline.current=null;return;}const added=projects.filter(p=>!b.ids.has(p.id));if(added.length){baseline.current=null;if(added.length===1)setCreated(added[0].id);}},[projects]);
  const project=projects.find(p=>p.id===(created??surface?.id));
  const row=project?<ProjectRow key={project.id} project={project} recent={recent} save={async color=>{await rpc.call('set',{projectId:project.id,color});refresh();}}/>:null;
- if(created&&project)return <div className="pc-created-backdrop"><div className="pc-created pc-settings" role="dialog" aria-modal="true" aria-label="Оформление нового проекта" onKeyDown={e=>{if(e.key==='Escape'){e.preventDefault();setCreated(null);}if(e.key==='Tab'){const items=[...e.currentTarget.querySelectorAll<HTMLElement>('button:not(:disabled),input:not(:disabled)')];const i=items.indexOf(document.activeElement as HTMLElement);if(e.shiftKey&&i===0){e.preventDefault();items.at(-1)?.focus();}else if(!e.shiftKey&&i===items.length-1){e.preventDefault();items[0]?.focus();}}}}><p>Проект добавлен</p>{row}<button type="button" className="pc-apply" autoFocus onClick={()=>setCreated(null)}>Готово</button></div></div>;
+ if(created&&project)return <div className="pc-created-backdrop"><div className="pc-created pc-settings" role="dialog" aria-modal="true" aria-label={t.createdDialog} onKeyDown={e=>{if(e.key==='Escape'){e.preventDefault();setCreated(null);}if(e.key==='Tab'){const items=[...e.currentTarget.querySelectorAll<HTMLElement>('button:not(:disabled),input:not(:disabled)')];const i=items.indexOf(document.activeElement as HTMLElement);if(e.shiftKey&&i===0){e.preventDefault();items.at(-1)?.focus();}else if(!e.shiftKey&&i===items.length-1){e.preventDefault();items[0]?.focus();}}}}><p>{t.projectAdded}</p>{row}<button type="button" className="pc-apply" autoFocus onClick={()=>setCreated(null)}>{t.done}</button></div></div>;
  return surface&&project?createPortal(<MenuPalette>{row}</MenuPalette>,surface.host):null;
 }
 // Fallback only; the live class list of a native submenu sibling (Organize/Sort by/Filter) is used when present.
 const NATIVE_SUBMENU_CLASS='flex cursor-default gap-2 select-none items-center rounded-sm px-2 py-[0.3125rem] text-xs outline-none focus:bg-state-hover focus:text-foreground data-[state=open]:bg-state-active data-[state=open]:text-foreground [&_[data-icon-root]]:pointer-events-none [&_[data-icon-root]]:size-4 [&_[data-icon-root]]:shrink-0 transition-none data-[last-hovered]:bg-state-hover data-[last-hovered]:text-foreground [&>[data-icon-root]:last-child]:size-3 [&>[data-icon-root]:last-child]:text-subtle-foreground';
 function MenuPalette({children}:{children:React.ReactNode}){
+ const t=useStrings();
  const[open,setOpen]=useState(false);const anchor=useRef<HTMLDivElement>(null);
  useEffect(()=>{if(!open||!anchor.current)return;return watchMenuExit(anchor.current,()=>setOpen(false));},[open]);
  const[nativeClass,setNativeClass]=useState(NATIVE_SUBMENU_CLASS);
@@ -53,32 +57,33 @@ function MenuPalette({children}:{children:React.ReactNode}){
   place();const ro=new ResizeObserver(place);ro.observe(panel);window.addEventListener('resize',place);return()=>{ro.disconnect();window.removeEventListener('resize',place);};},[open]);
  const show=()=>{anchor.current?.querySelector<HTMLButtonElement>('.pc-menu-trigger')?.focus({preventScroll:true});setOpen(true);};
  return <div ref={anchor} className="pc-menu-anchor" onPointerEnter={e=>{if(e.pointerType==="mouse")show();}} onKeyDown={e=>{if(e.key==='Escape'&&open){e.stopPropagation();setOpen(false);}if(e.key==='ArrowRight'){e.preventDefault();e.stopPropagation();show();}}}>
- <button type="button" role="menuitem" className={'pc-menu-trigger '+nativeClass} aria-haspopup="menu" aria-expanded={open} data-state={open?'open':'closed'} tabIndex={-1} onClick={show}><Icon name="Palette" aria-hidden="true" className="pc-menu-icon"/><span className="pc-menu-label">Colour</span><Icon name="ChevronRight" aria-hidden="true" className="ml-auto pc-submenu-arrow"/></button>
+ <button type="button" role="menuitem" className={'pc-menu-trigger '+nativeClass} aria-haspopup="menu" aria-expanded={open} data-state={open?'open':'closed'} tabIndex={-1} onClick={show}><Icon name="Palette" aria-hidden="true" className="pc-menu-icon"/><span className="pc-menu-label">{t.menuLabel}</span><Icon name="ChevronRight" aria-hidden="true" className="ml-auto pc-submenu-arrow"/></button>
  {open&&<div ref={flyout} className={flyoutClass+' pc-flyout pc-settings'} data-side={side}>{children}</div>}
  </div>;
 }
 function ProjectRow({project,recent,save}:{project:ProjectColor;recent:string[];save:(color:string|null)=>Promise<void>}){
- const[busy,setBusy]=useState(false);const[error,setError]=useState('');const[hsv,setHsv]=useState(()=>toHsv(project.color??'#4F8FF7'));const root=useRef<HTMLDivElement>(null);const latest=useRef(hsv);
+ const t=useStrings();
+ const[busy,setBusy]=useState(false);const[error,setError]=useState<{cause:unknown}|null>(null);const[hsv,setHsv]=useState(()=>toHsv(project.color??'#4F8FF7'));const root=useRef<HTMLDivElement>(null);const latest=useRef(hsv);
  useEffect(()=>{const next=toHsv(project.color??'#4F8FF7');setHsv(next);latest.current=next;},[project.color]);
 
- async function commit(color:string|null){setBusy(true);setError('');try{await save(color);}catch(e){setError(e instanceof Error?e.message:'Не удалось сохранить цвет');}finally{setBusy(false);}}
+ async function commit(color:string|null){setBusy(true);setError(null);try{await save(color);}catch(e){setError({cause:e});}finally{setBusy(false);}}
  const rgb=fromHsv(hsv.h,hsv.s,hsv.v);
  const change=(next:typeof hsv)=>{latest.current=next;setHsv(next);};
  const choose=(e:React.PointerEvent<HTMLDivElement>)=>{const r=e.currentTarget.getBoundingClientRect();change({...latest.current,s:Math.max(0,Math.min(1,(e.clientX-r.left)/r.width)),v:1-Math.max(0,Math.min(1,(e.clientY-r.top)/r.height))});};
  return <div className="pc-setting-row" ref={root} onKeyDown={e=>{if(e.key!=='Escape')e.stopPropagation();}}>
-  <div className="pc-project-name">Цвет проекта <span>{project.name}</span></div>
-  <div className="pc-swatches" role="group" aria-label={'Цвет проекта '+project.name}>
-   {[...new Set([...recent,...PALETTE.map(c=>c.hex)])].slice(0,3).map((color,i)=><button type="button" key={color} disabled={busy} aria-label={'Цвет '+(i+1)+': '+color} title={color} aria-pressed={project.color===color} onClick={()=>commit(color)}><span style={{background:color}}/></button>)}
-   <button type="button" disabled={busy} aria-label="Без цвета" title="Без цвета" aria-pressed={project.color===null} onClick={()=>commit(null)}><span className="pc-no-color"/></button>
+  <div className="pc-project-name">{t.projectColor} <span>{project.name}</span></div>
+  <div className="pc-swatches" role="group" aria-label={t.projectColorFor(project.name)}>
+   {[...new Set([...recent,...PALETTE.map(c=>c.hex)])].slice(0,3).map((color,i)=><button type="button" key={color} disabled={busy} aria-label={t.swatch(i+1,color)} title={color} aria-pressed={project.color===color} onClick={()=>commit(color)}><span style={{background:color}}/></button>)}
+   <button type="button" disabled={busy} aria-label={t.noColor} title={t.noColor} aria-pressed={project.color===null} onClick={()=>commit(null)}><span className="pc-no-color"/></button>
   </div>
-  {<div className="pc-custom" role="group" aria-label={'Палитра RGB: '+project.name}>
-   <div className="pc-spectrum" aria-label="Спектр насыщенности и яркости; точные значения доступны в полях RGB" style={{backgroundColor:`hsl(${hsv.h} 100% 50%)`}} onPointerDown={e=>{if(busy)return;e.currentTarget.setPointerCapture(e.pointerId);choose(e);}} onPointerMove={e=>{if(e.currentTarget.hasPointerCapture(e.pointerId))choose(e);}} onPointerUp={e=>{if(e.currentTarget.hasPointerCapture(e.pointerId)){choose(e);e.currentTarget.releasePointerCapture(e.pointerId);void commit(hex(fromHsv(latest.current.h,latest.current.s,latest.current.v)));}}}>
+  {<div className="pc-custom" role="group" aria-label={t.rgbPalette(project.name)}>
+   <div className="pc-spectrum" aria-label={t.spectrum} style={{backgroundColor:`hsl(${hsv.h} 100% 50%)`}} onPointerDown={e=>{if(busy)return;e.currentTarget.setPointerCapture(e.pointerId);choose(e);}} onPointerMove={e=>{if(e.currentTarget.hasPointerCapture(e.pointerId))choose(e);}} onPointerUp={e=>{if(e.currentTarget.hasPointerCapture(e.pointerId)){choose(e);e.currentTarget.releasePointerCapture(e.pointerId);void commit(hex(fromHsv(latest.current.h,latest.current.s,latest.current.v)));}}}>
     <span style={{left:`${hsv.s*100}%`,top:`${(1-hsv.v)*100}%`}}/>
    </div>
-   <label className="pc-hue"><span>Оттенок</span><input aria-label="Оттенок" type="range" min="0" max="359" value={Math.round(hsv.h)} disabled={busy} onChange={e=>change({...hsv,h:+e.target.value})}/></label>
-   <div className="pc-rgb">{['R','G','B'].map((name,i)=><label key={name}>{name}<input type="number" min="0" max="255" aria-label={name} value={rgb[i]} disabled={busy} onChange={e=>{const next=[...rgb];next[i]=Math.max(0,Math.min(255,Number(e.target.value)));change(toHsv(hex(next)));}}/></label>)}<button type="button" className="pc-apply" disabled={busy} onClick={()=>commit(hex(rgb))}>Применить</button></div>
+   <label className="pc-hue"><span>{t.hue}</span><input aria-label={t.hue} type="range" min="0" max="359" value={Math.round(hsv.h)} disabled={busy} onChange={e=>change({...hsv,h:+e.target.value})}/></label>
+   <div className="pc-rgb">{['R','G','B'].map((name,i)=><label key={name}>{name}<input type="number" min="0" max="255" aria-label={name} value={rgb[i]} disabled={busy} onChange={e=>{const next=[...rgb];next[i]=Math.max(0,Math.min(255,Number(e.target.value)));change(toHsv(hex(next)));}}/></label>)}<button type="button" className="pc-apply" disabled={busy} onClick={()=>commit(hex(rgb))}>{t.apply}</button></div>
   </div>}
-  {error&&<p role="alert">{error}</p>}<span className="pc-status" aria-live="polite">{busy?'Сохраняю…':''}</span>
+  {error&&<p role="alert">{saveErrorText(error.cause,t)}</p>}<span className="pc-status" aria-live="polite">{busy?t.saving:''}</span>
  </div>;
 }
 export default definePluginApp(app=>{
